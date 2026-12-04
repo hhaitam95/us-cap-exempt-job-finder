@@ -8,4 +8,32 @@ Use US Department of Labor (OFLC) LCA disclosure files to identify employers wit
 
 Source: https://www.dol.gov/agencies/eta/foreign-labor/performance
 
-The next stages will independently verify cap exemption and staff sponsorship policies, then retrieve current vacancies from permitted official career sources and schedule recurring searches using GitHub Actions. No paid APIs or personal applicant information are required.
+### Run locally
+
+    python -m venv .venv
+    source .venv/bin/activate
+    pip install -r requirements.txt
+    python -m unittest discover -s tests
+    python discover_employers.py --years 2
+
+The importer discovers official download links for the latest available cumulative quarter per fiscal year. If the official website blocks automated requests, download the main LCA disclosure XLSX files manually and run:
+
+    python discover_employers.py --input /path/to/disclosure.xlsx
+
+Outputs in output/:
+
+- technical_lcas.csv: matching certified historical filings (deduplicated by case number).
+- all_technical_employers.csv: employers grouped by reported name and state.
+- institution_candidates.csv: institution-name or industry-code discovery hints, not verified cap-exempt employers.
+- summary.json: counts and source provenance.
+
+Filters combine relevant technical job titles and IT occupational codes. They are intentionally conservative and will miss some unusual titles; the candidate list is not exhaustive. Employer names may have aliases, and the same legal entity can appear in multiple states. No applicant personal information is required.
+
+## Next stages
+
+1. Independently verify legal cap exemption and staff sponsorship policies for candidates.
+2. Collect current vacancies from permitted official career sources.
+3. Filter by relevant experience, immigration restrictions, and freshness.
+4. Schedule daily vacancy discovery using GitHub Actions.
+
+No paid APIs or personal applicant information are required.
