@@ -1,0 +1,51 @@
+name: Discover historical H-1B employers
+
+on:
+  workflow_dispatch:
+    inputs:
+      years:
+        description: Number of most recent fiscal years to import
+        type: choice
+        options: ['1', '2', '3']
+        default: '2'
+  push:
+    paths:
+      - discover_employers.py
+      - requirements.txt
+      - tests/**
+      - .github/workflows/discover-employers.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: employer-discovery-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  discover:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      YEARS: ${{ inputs.years || '1' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+      - run: pip install -r requirements.txt
+      - run: python -m unittest discover -s tests -v
+      - run: python discover_employers.py --years "$YEARS"
+      - name: Show summary
+        run: |
+          echo '### Historical employer discovery' >> "$GITHUB_STEP_SUMMARY"
+          echo '```json' >> "$GITHUB_STEP_SUMMARY"
+          cat output/summary.json >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: employer-discovery
+          path: output/
+          if-no-files-found: error
+          retention-days: 30
