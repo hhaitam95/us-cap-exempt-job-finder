@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>US Cap-Exempt Job Finder</title>
+<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+<style>
+body{background:#f5f7fa;color:#182336} .top{background:#152438;color:white} .stat{background:white;border:1px solid #dfe5ec;border-radius:.75rem;padding:1rem;height:100%} .stat strong{font-size:1.75rem} .panel{background:white;border:1px solid #dfe5ec;border-radius:.75rem;padding:1.25rem} .muted{color:#56667a} .table td{vertical-align:middle} .nav-link{cursor:pointer} .table th{white-space:nowrap} .small-note{font-size:.875rem} a{overflow-wrap:anywhere} [hidden]{display:none!important}
+</style>
+<script src="app.js" defer></script>
+</head>
+<body>
+<header class="top py-4"><div class="container">
+<h1 class="h3 mb-1">US Cap-Exempt Job Finder</h1>
+<p class="mb-0 opacity-75">Technical careers at universities and research institutions</p>
+</div></header>
+<main class="container py-4">
+<div id="status" class="alert alert-secondary" role="status" aria-live="polite">Loading published data…</div>
+<div class="row g-3 mb-4">
+<div class="col-6 col-lg-3"><div class="stat"><div class="muted small">Live job leads</div><strong id="jobCount">—</strong></div></div>
+<div class="col-6 col-lg-3"><div class="stat"><div class="muted small">Institution candidates</div><strong id="employerCount">—</strong></div></div>
+<div class="col-6 col-lg-3"><div class="stat"><div class="muted small">Matching historical LCAs</div><strong id="lcaCount">—</strong></div></div>
+<div class="col-6 col-lg-3"><div class="stat"><div class="muted small">Last successful import</div><strong id="lastImport" class="fs-6">—</strong></div></div>
+</div>
+<ul class="nav nav-tabs mb-3" aria-label="Dashboard sections">
+<li class="nav-item"><button id="jobsTab" class="nav-link active" aria-pressed="true" type="button">Job opportunities</button></li>
+<li class="nav-item"><button id="employersTab" class="nav-link" aria-pressed="false" type="button">Employer database</button></li>
+</ul>
+<section id="jobsPanel" class="panel">
+<h2 class="h5">Job opportunities</h2>
+<p class="muted small">Vacancy-level sponsorship must be assessed separately from historical employer filings.</p>
+<div id="jobsEmpty" class="alert alert-light border mb-0">The live vacancy collector has not been connected yet. No job search has run.</div>
+<div id="jobResults" hidden><label for="jobSearch" class="form-label">Search jobs</label><input id="jobSearch" type="search" class="form-control mb-3" placeholder="Job title, employer or location"><div class="table-responsive"><table class="table table-hover"><thead><tr><th>Job</th><th>Employer / location</th><th>Sponsorship</th><th>Posted / checked</th><th>Application</th></tr></thead><tbody id="jobRows"></tbody></table></div></div>
+</section>
+<section id="employersPanel" class="panel" hidden>
+<div class="d-flex flex-wrap justify-content-between gap-2"><h2 class="h5">Historical employer candidates</h2><a id="download" href="data/institution_candidates.csv" class="btn btn-sm btn-outline-primary" hidden>Download CSV</a></div>
+<p class="muted small">Certified historical LCAs and institution-name or industry hints are not proof of cap exemption, a current vacancy, or willingness to sponsor.</p>
+<div class="row g-3 mb-3"><div class="col-md-8"><label for="search" class="form-label">Search employers or technical titles</label><input id="search" type="search" class="form-control" placeholder="e.g. university, systems analyst"></div><div class="col-md-4"><label for="state" class="form-label">Employer state</label><select id="state" class="form-select"><option value="">All states</option></select></div></div>
+<p id="employerResults" class="small muted" aria-live="polite">No published import yet.</p>
+<div class="table-responsive"><table class="table table-hover"><thead><tr><th>Employer</th><th>State</th><th>Certified LCAs</th><th>Example titles</th><th>Cap exemption</th></tr></thead><tbody id="employerRows"></tbody></table></div>
+<div class="d-flex align-items-center gap-2"><button id="prev" class="btn btn-sm btn-outline-secondary" disabled>Previous</button><span id="page" class="small muted"></span><button id="next" class="btn btn-sm btn-outline-secondary" disabled>Next</button></div>
+</section>
+<footer class="small muted mt-4">Source: <a href="https://www.dol.gov/agencies/eta/foreign-labor/performance">US Department of Labor disclosure data</a> · <a href="https://github.com/hhaitam95/us-cap-exempt-job-finder/actions">Workflow history</a> · <a href="https://github.com/hhaitam95/us-cap-exempt-job-finder">Repository</a><p class="mt-2">Public research dashboard. No applicant information is collected.</p></footer>
+</main></body></html>

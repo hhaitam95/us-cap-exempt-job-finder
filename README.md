@@ -8,7 +8,7 @@ Use US Department of Labor (OFLC) LCA disclosure files to identify employers wit
 
 Source: https://www.dol.gov/agencies/eta/foreign-labor/performance
 
-### Run locally
+### Developer-only local testing (not required to use the website)
 
     python -m venv .venv
     source .venv/bin/activate
@@ -37,3 +37,11 @@ Filters combine relevant technical job titles and IT occupational codes. They ar
 4. Schedule daily vacancy discovery using GitHub Actions.
 
 No paid APIs or personal applicant information are required.
+
+## Web dashboard (GitHub Pages)
+
+Enable **Settings → Pages → Build and deployment → Source → GitHub Actions** once as repository administrator. Then run **Actions → Publish dashboard → Run workflow** if the initial push did not deploy. The expected site URL is https://hhaitam95.github.io/us-cap-exempt-job-finder/.
+
+The dashboard is static and needs no server, local install, paid APIs or applicant data. It publishes automatically after a historical import completes, after dashboard changes, or on manual dispatch. The most recent unexpired historical artifact is used; failed imports are visibly labelled. Historical artifacts currently expire after 30 days, so refresh the import before expiration. The live jobs tab intentionally remains unconnected until the vacancy collector is implemented. No candidate is labelled a verified sponsor based solely on LCA data.
+
+If the DOL source rejects GitHub runners, the import fails visibly rather than fabricating records. Resolve source availability before scheduling production imports.

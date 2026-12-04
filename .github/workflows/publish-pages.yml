@@ -1,0 +1,69 @@
+name: Publish dashboard
+on:
+  push:
+    branches: [main]
+    paths:
+      - site/**
+      - publish_site.py
+      - .github/workflows/publish-pages.yml
+  workflow_dispatch:
+  workflow_run:
+    workflows: ["Discover historical H-1B employers"]
+    types: [completed]
+    branches: [main]
+permissions:
+  contents: read
+  actions: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Find latest completed import and usable data
+        id: source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          status=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/discover-employers.yml/runs?branch=main&status=completed&per_page=1" --jq '.workflow_runs[0].conclusion // "not run"')
+          echo "status=$status" >> "$GITHUB_OUTPUT"
+          artifact=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=employer-discovery&per_page=100" --jq '[.artifacts[] | select(.expired == false and .workflow_run.head_branch == "main")] | sort_by(.created_at) | last // {}')
+          run_id=$(jq -r '.workflow_run.id // empty' <<< "$artifact")
+          imported_at=$(jq -r '.created_at // empty' <<< "$artifact")
+          echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
+          echo "imported_at=$imported_at" >> "$GITHUB_OUTPUT"
+      - name: Download successful import
+        if: steps.source.outputs.run_id != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: employer-discovery
+          path: import-data
+          run-id: ${{ steps.source.outputs.run_id }}
+          github-token: ${{ github.token }}
+      - name: Generate and check static data
+        env:
+          IMPORT_STATUS: ${{ steps.source.outputs.status }}
+          IMPORTED_AT: ${{ steps.source.outputs.imported_at }}
+        run: |
+          node --check site/app.js
+          python -m py_compile publish_site.py
+          python publish_site.py --status "$IMPORT_STATUS" --imported-at "$IMPORTED_AT"
+          python -m json.tool site/data/dashboard.json > /dev/null
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - name: Deploy
+        id: deployment
+        uses: actions/deploy-pages@v4
