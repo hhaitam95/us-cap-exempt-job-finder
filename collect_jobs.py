@@ -1,4 +1,6 @@
 """Small, conservative collector of public Workday vacancies. No login or paid API."""
+from concurrent.futures import ThreadPoolExecutor
+import xml.etree.ElementTree as ET
 import json
 import re
 import time
@@ -26,6 +28,8 @@ def relevant_title(title):
     return bool(TARGET.search(title) and not EXCLUDE.search(level))
 
 def classify(title, description):
+    if re.search(r"\bclassified systems? administrator\b", title, re.I):
+        return None
     if not relevant_title(title) or NO_SPONSOR.search(description):
         return None
     skills=[name for name,pattern in SKILLS.items() if re.search(pattern,description,re.I)]
@@ -52,43 +56,63 @@ def json_request(session, method, url, **kwargs):
             response=session.request(method,url,timeout=(10,30),**kwargs)
     response.raise_for_status()
     return response.json()
-def scan_workday(session, s):
-    api=f"https://{s['host']}/wday/cxs/{s['tenant']}/{s['site']}"
-    candidates={}
-    for query in QUERIES:
-        offset=0
-        while True:
-            data=json_request(session,"POST",api+"/jobs",json={"appliedFacets":{},"limit":20,"offset":offset,"searchText":query})
-            postings=data.get("jobPostings")
-            if not isinstance(postings,list):
-                raise ValueError("Unexpected job-list schema")
-            for j in postings:
-                path=j.get("externalPath","")
-                if path.startswith("/job/") and relevant_title(j.get("title","")):
-                    candidates[path]=j
-            offset+=len(postings)
-            if not postings or offset>=int(data.get("total",0)):
+def workday_paths(xml):
+    root = ET.fromstring(xml)
+    if root.tag.split("}")[-1] != "urlset":
+        raise ValueError("Unexpected vacancy sitemap format")
+    paths = {}
+    locations = root.findall("{*}url/{*}loc")
+    for item in locations:
+        path = urlsplit(item.text or "").path
+        if "/job/" not in path:
+            continue
+        path = "/job/" + path.split("/job/", 1)[1]
+        slug = path.rsplit("/", 1)[-1]
+        title = slug.rsplit("_", 1)[0].replace("-", " ")
+        if relevant_title(" ".join(title.split())):
+            paths[slug] = path
+    return paths, len(locations)
+
+def scan_workday(session, s, metrics):
+    candidates = {p.rsplit("/", 1)[-1]: p for p in s.get("known_paths", [])}
+    errors = []
+    results = []
+    try:
+        index = session.get(f"https://{s['host']}/{s['site']}/siteMap.xml", timeout=(5, 15))
+        index.raise_for_status()
+        discovered, metrics["sitemap_entries"] = workday_paths(index.content)
+        # Keep the location-independent form for known requisitions.
+        candidates = {**discovered, **candidates}
+    except (requests.RequestException, ValueError, ET.ParseError) as exc:
+        errors.append(str(exc))
+    metrics.update(candidate_titles=len(candidates), descriptions_checked=0)
+    for slug, path in candidates.items():
+        api = f"https://{s['host']}/wday/cxs/{s['tenant']}/{s['site']}"
+        try:
+            response = session.get(api + path, timeout=(5, 15))
+            if response.status_code in (404, 410):
+                continue
+            response.raise_for_status()
+            job = response.json()["jobPostingInfo"]
+            metrics["descriptions_checked"] += 1
+            if (job.get("canApply") is not True or job.get("posted") is not True
+                or job.get("jobPostingId") != slug
+                or job.get("country", {}).get("descriptor") not in ("United States of America", "United States")):
+                continue
+            if job.get("endDate") and job["endDate"][:10] < datetime.now(timezone.utc).date().isoformat():
+                continue
+            desc = BeautifulSoup(job["jobDescription"], "html.parser").get_text(" ", strip=True)
+            row = job_record(s, job["title"], desc, s["public_base"] + path, job.get("location", ""), job.get("postedOn", ""))
+            if row:
+                row["sponsorship_status"] = "Unconfirmed — vacancy sponsorship requires verification"
+                results.append(row)
+        except (requests.RequestException, ValueError, KeyError, TypeError) as exc:
+            errors.append(str(exc))
+            if isinstance(exc, requests.HTTPError) and exc.response.status_code == 429:
                 break
-            if offset>=200:
-                raise ValueError("Search returned over 200 records; narrow query")
-            time.sleep(.25)
-        time.sleep(.25)
-    results=[]
-    for path,j in candidates.items():
-        data=json_request(session,"GET",api+path).get("jobPostingInfo")
-        if not isinstance(data,dict):
-            raise ValueError("Unexpected job-detail schema")
-        desc=BeautifulSoup(data.get("jobDescription",""),"html.parser").get_text(" ",strip=True)
-        if not desc:
-            raise ValueError("Missing job description")
-        title=data.get("title") or j["title"]
-        skills=classify(title,desc)
-        if skills:
-            results.append({"title":title,"employer":s["name"],"location":data.get("location") or j.get("locationsText",""),
-            "url":s["public_base"]+path,"posted_at":j.get("postedOn",""),"checked_at":now(),
-            "sponsorship_status":"Unconfirmed — staff policy exists","policy_url":s["policy"],"policy_note":s["policy_note"],
-            "skills":skills,"fit_score":len(skills)+3*("Veeva/Vault" in skills), "cap_basis":s.get("cap_basis",""), "cap_source":s.get("cap_source","")})
-        time.sleep(.25)
+    if errors:
+        metrics.update(status="partial" if results or metrics.get("sitemap_entries") else "failed",
+                       error=errors[0][:250])
     return results
 
 def job_record(s, title, description, url, location="", posted="", updated=""):
@@ -242,33 +266,103 @@ def scan_msu(session, source, metrics):
             found.append(row)
     return found
 
+def scan_uc_directory(session, source, metrics):
+    # The systemwide index carries official campus links and abbreviated descriptions.
+    # Publish these separately until the individual posting is verified.
+    review = {}
+    seen = set()
+    errors = []
+    for query in ("systems analyst", "application support", "application analyst", "research informatics"):
+        url = source["public_base"]
+        params = {"keywords": query, "search": ""}
+        for _ in range(5):
+            try:
+                response = session.get(url, params=params, timeout=(5, 20))
+                response.raise_for_status()
+                page = BeautifulSoup(response.text, "html.parser")
+                cards = page.select(".jobspot")
+                if not cards and not re.search(r"no (jobs|results|matches)", page.get_text(" ", strip=True), re.I):
+                    raise ValueError("UC search results unavailable")
+                for card in cards:
+                    link = card.select_one("a.jtitle[href]")
+                    if not link:
+                        continue
+                    target = link["href"]
+                    title = link.get_text(" ", strip=True)
+                    if urlsplit(target).scheme != "https" or not relevant_title(title):
+                        continue
+                    organization = card.select_one(".jloc")
+                    summary = card.select_one(".jdesc")
+                    if summary and NO_SPONSOR.search(summary.get_text(" ", strip=True)):
+                        continue
+                    review[target] = {"title": title, "employer": "UC · " + (organization.get_text(strip=True) if organization else "See posting"), "url": target}
+                seen.update(a["href"] for a in page.select(".jobspot a.jtitle[href]"))
+                nxt = page.select_one("li.next:not(.disabled) a[href], a[rel=next]")
+                if not nxt:
+                    break
+                url = urljoin(response.url, nxt["href"])
+                if urlsplit(url).netloc != "jobs.universityofcalifornia.edu":
+                    raise ValueError("Unexpected pagination link")
+                params = None
+            except (requests.RequestException, ValueError) as exc:
+                errors.append(str(exc))
+                break
+    metrics.update(unique_postings=len(seen), review=list(review.values()))
+    if errors:
+        metrics.update(status="partial" if seen else "failed", error=errors[0][:250])
+    return []
+
+def scan_penn_medicine(session, source, metrics):
+    url = source["known_url"]
+    title = "Clinical Systems Analyst (Associate/Mid/Senior)"
+    metrics["review"] = [{"title": title, "employer": source["name"], "url": url}]
+    response = session.get(url, timeout=(5, 15))
+    if response.status_code in (404, 410):
+        metrics["review"] = []
+        return []
+    response.raise_for_status()
+    page = BeautifulSoup(response.text, "html.parser")
+    heading = page.select_one("h1")
+    if not heading or "Clinical Systems Analyst" not in heading.get_text(" ", strip=True):
+        raise ValueError("Posting identity unavailable")
+    description = page.get_text(" ", strip=True)
+    if NO_SPONSOR.search(description) or re.search(r"no longer accepting applications|position has been filled", description, re.I):
+        metrics["review"] = []
+    return []
+
 def scan(session,s,metrics):
     kind=s.get("kind","workday")
     if kind=="greenhouse":
         return scan_greenhouse(session,s)
+    if kind=="penn_medicine":
+        return scan_penn_medicine(session,s,metrics)
+    if kind=="uc_directory":
+        return scan_uc_directory(session,s,metrics)
     if kind=="msu":
         return scan_msu(session,s,metrics)
     if kind=="michigan":
         return scan_michigan(session,s,metrics)
-    return scan_workday(session,s)
+    return scan_workday(session,s,metrics)
+
+def collect_source(source):
+    metrics = {}
+    with requests.Session() as session:
+        session.headers.update({"User-Agent": "CapExemptJobFinder/0.3 (public vacancy research)"})
+        try:
+            rows = scan(session, source, metrics)
+            return rows, {"employer": source["name"], "status": "success", "matches": len(rows), **metrics}
+        except (requests.RequestException, ValueError, TypeError, KeyError) as exc:
+            return [], {"employer": source["name"], "status": "failed", "error": str(exc)[:300], **metrics}
 
 def main():
-    sources=json.loads(Path("sources.json").read_text())
-    output=Path("vacancy-output")
+    sources = json.loads(Path("sources.json").read_text())
+    output = Path("vacancy-output")
     output.mkdir(exist_ok=True)
-    jobs,coverage=[],[]
-    with requests.Session() as session:
-        session.headers.update({"User-Agent":"CapExemptJobFinder/0.2 (public job listing research)","Accept":"application/json"})
-        for s in sources:
-            if s.get("kind")=="watch":
-                continue
-            metrics = {}
-            try:
-                found=scan(session,s,metrics)
-                jobs.extend(found)
-                coverage.append({"employer":s["name"],"status":"success","matches":len(found), **metrics})
-            except (requests.RequestException,ValueError,TypeError,KeyError) as exc:
-                coverage.append({"employer":s["name"],"status":"failed","error":str(exc)[:300], **metrics})
+    jobs, coverage = [], []
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        for rows, report in pool.map(collect_source, (s for s in sources if s.get("kind") != "watch")):
+            jobs.extend(rows)
+            coverage.append(report)
     jobs.sort(key=lambda j:(-j["fit_score"],j["employer"],j["title"]))
     result={"checked_at":now(),"sources":coverage,"jobs":jobs}
     (output/"jobs.json").write_text(json.dumps(result,ensure_ascii=False,indent=2),encoding="utf-8")

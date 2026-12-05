@@ -69,3 +69,13 @@ class MSUCoverageTest(unittest.TestCase):
                 session.get.return_value.text = html
                 with self.assertRaises(ValueError):
                     scan_msu(session, source, {})
+
+class BulkDiscoveryTest(unittest.TestCase):
+    def test_sitemap_deduplicates_before_fetching_descriptions(self):
+        from collect_jobs import workday_paths
+        xml = '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' + ''.join(
+            f'<url><loc>https://jobs.example/job/{path}</loc></url>' for path in
+            ['Seattle/Systems-Analyst---GHX_REQ-123', 'Systems-Analyst---GHX_REQ-123', 'Nurse_REQ-4']) + '</urlset>'
+        candidates, total = workday_paths(xml)
+        self.assertEqual(total, 3)
+        self.assertEqual(list(candidates), ['Systems-Analyst---GHX_REQ-123'])

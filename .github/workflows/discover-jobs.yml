@@ -2,7 +2,7 @@ name: Discover live vacancies
 on:
   workflow_dispatch:
   schedule:
-    - cron: '17 15 * * *'
+    - cron: '17 * * * *'
   push:
     branches: [main]
     paths:
@@ -32,7 +32,7 @@ jobs:
           name: live-vacancies
           path: vacancy-output/jobs.json
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 3
       - name: Check source coverage
         run: |
           python -c 'import json; d=json.load(open("vacancy-output/jobs.json")); assert any(s["status"]=="success" for s in d["sources"]), "All job sources failed; see artifact for details"'

@@ -34,7 +34,7 @@ Filters combine relevant technical job titles and IT occupational codes. They ar
 1. Independently verify legal cap exemption and staff sponsorship policies for candidates.
 2. Collect current vacancies from permitted official career sources.
 3. Filter by relevant experience, immigration restrictions, and freshness.
-4. Schedule daily vacancy discovery using GitHub Actions.
+4. Schedule hourly vacancy discovery using GitHub Actions.
 
 No paid APIs or personal applicant information are required.
 
@@ -47,7 +47,7 @@ The dashboard is static and needs no server, local install, paid APIs or applica
 If the DOL source rejects GitHub runners, the import fails visibly rather than fabricating records. Resolve source availability before scheduling production imports.
 
 ## Live vacancy pilot
-Three university career portals are configured in sources.json, with linked staff H-1B policies. The live collector runs independently of the DOL import at 15:17 UTC daily, on changes, or manually. It uses public Workday listing and detail interfaces; a blocked/changed source is reported rather than silently treated as having no jobs. The pilot has limited coverage and no confirmed vacancy sponsorship; each lead needs manual confirmation, including the actual hiring entity and eligibility. No personal data or paid service is required. The official FY2026 workbook URL is used as a single-year fallback if the DOL index is unavailable; if the workbook itself is blocked the import remains failed.
+The source registry includes universities, medical employers and research institutions. The live collector runs independently of the DOL import at minute 17 of each hour UTC, on changes, or manually. It uses public Workday listing and detail interfaces; a blocked/changed source is reported rather than silently treated as having no jobs. The pilot has limited coverage and no confirmed vacancy sponsorship; each lead needs manual confirmation, including the actual hiring entity and eligibility. No personal data or paid service is required. The official FY2026 workbook URL is used as a single-year fallback if the DOL index is unavailable; if the workbook itself is blocked the import remains failed.
 
 ## Source diversification
 Michigan official RSS (IT, full-time regular) and Ai2's documented public Greenhouse API are additional pilot adapters. The feed can have limited coverage; a successful scan is not a nationwide result. Michigan State is a manual watchlist entry. Ai2's nonprofit research status is a lead, not a confirmed legal cap exemption. Workday errors remain explicit. If the official DOL import fails, a separate third-party public-domain aggregate dataset (locaihost, https://huggingface.co/datasets/locaihost/us-h1b-perm-employer-sponsors) is used for discovery only. It covers Oct 2023–June 2026, combines H-1B/H-1B1/E-3 for all titles, and may merge employer aliases. Its figures are never counted as matching technical H-1B LCAs. Historical and live job runs are independent.

@@ -8,7 +8,10 @@
     "policy": "https://global.upenn.edu/isss/h1b-2/",
     "policy_note": "Certain staff positions; department approval required",
     "kind": "workday",
-    "cap_basis": "Higher education; confirm actual hiring entity"
+    "cap_basis": "Higher education; confirm actual hiring entity",
+    "known_paths": [
+      "/job/Business-Systems-Analyst--Penn-Center-for-Innovation_JR00130713"
+    ]
   },
   {
     "name": "University of Washington",
@@ -19,7 +22,10 @@
     "policy": "https://hr.uw.edu/policies/staff-visa-sponsorship/",
     "policy_note": "Qualifying specialized staff only",
     "kind": "workday",
-    "cap_basis": "Higher education; confirm actual hiring entity"
+    "cap_basis": "Higher education; confirm actual hiring entity",
+    "known_paths": [
+      "/job/Systems-Analyst---GHX_REQ-0000138395-1"
+    ]
   },
   {
     "name": "Arizona State University",
@@ -30,7 +36,10 @@
     "policy": "https://issc.asu.edu/faculty-scholars/h-1b-temporary-specialty-occupation",
     "policy_note": "Separate staff H-1B process; approval required",
     "kind": "workday",
-    "cap_basis": "Higher education; confirm actual hiring entity"
+    "cap_basis": "Higher education; confirm actual hiring entity",
+    "known_paths": [
+      "/job/Systems-Analyst_JR129344-1"
+    ]
   },
   {
     "name": "University of Michigan",
@@ -58,5 +67,99 @@
     "policy": "https://oiss.isp.msu.edu/hosting-and-hiring-units/h-1b-employees",
     "policy_note": "H-1B employee procedure; department must consult OISS",
     "cap_basis": "Higher education; confirm actual hiring entity"
+  },
+  {
+    "name": "The Ohio State University",
+    "kind": "workday",
+    "host": "osu.wd1.myworkdayjobs.com",
+    "tenant": "osu",
+    "site": "OSUCareers",
+    "public_base": "https://osu.wd1.myworkdayjobs.com/en-US/OSUCareers",
+    "policy": "",
+    "policy_note": "Staff sponsorship policy unverified",
+    "cap_basis": "Verify the petitioning entity and cap-exemption basis"
+  },
+  {
+    "name": "University of Chicago",
+    "kind": "workday",
+    "host": "uchicago.wd5.myworkdayjobs.com",
+    "tenant": "uchicago",
+    "site": "External",
+    "public_base": "https://uchicago.wd5.myworkdayjobs.com/en-US/External",
+    "policy": "",
+    "policy_note": "Staff sponsorship policy unverified",
+    "cap_basis": "Verify the petitioning entity and cap-exemption basis"
+  },
+  {
+    "name": "University of Southern California",
+    "kind": "workday",
+    "host": "usc.wd5.myworkdayjobs.com",
+    "tenant": "usc",
+    "site": "ExternalUSCCareers",
+    "public_base": "https://usc.wd5.myworkdayjobs.com/en-US/ExternalUSCCareers",
+    "policy": "",
+    "policy_note": "Staff sponsorship policy unverified",
+    "cap_basis": "Verify the petitioning entity and cap-exemption basis"
+  },
+  {
+    "name": "University of Miami",
+    "kind": "workday",
+    "host": "umiami.wd1.myworkdayjobs.com",
+    "tenant": "umiami",
+    "site": "umcareerstaff",
+    "public_base": "https://umiami.wd1.myworkdayjobs.com/en-US/umcareerstaff",
+    "policy": "",
+    "policy_note": "Staff sponsorship policy unverified",
+    "cap_basis": "Verify the petitioning entity and cap-exemption basis"
+  },
+  {
+    "name": "Boston Medical Center",
+    "kind": "workday",
+    "host": "bmc.wd1.myworkdayjobs.com",
+    "tenant": "bmc",
+    "site": "BMC",
+    "public_base": "https://bmc.wd1.myworkdayjobs.com/en-US/BMC",
+    "policy": "",
+    "policy_note": "Staff sponsorship policy unverified",
+    "cap_basis": "Verify the petitioning entity and cap-exemption basis"
+  },
+  {
+    "name": "RAND Corporation",
+    "kind": "workday",
+    "host": "rand.wd5.myworkdayjobs.com",
+    "tenant": "rand",
+    "site": "External_Career_Site",
+    "public_base": "https://rand.wd5.myworkdayjobs.com/en-US/External_Career_Site",
+    "policy": "",
+    "policy_note": "Staff sponsorship policy unverified",
+    "cap_basis": "Verify the petitioning entity and cap-exemption basis"
+  },
+  {
+    "name": "Cornell Cooperative Extension",
+    "kind": "workday",
+    "host": "cornell.wd1.myworkdayjobs.com",
+    "tenant": "cornell",
+    "site": "ccecareerpage",
+    "public_base": "https://cornell.wd1.myworkdayjobs.com/en-US/ccecareerpage",
+    "policy": "",
+    "policy_note": "Staff sponsorship policy unverified",
+    "cap_basis": "Verify the petitioning entity and cap-exemption basis"
+  },
+  {
+    "name": "University of California campuses and health systems",
+    "kind": "uc_directory",
+    "public_base": "https://jobs.universityofcalifornia.edu/site/advancedsearch",
+    "policy": "",
+    "policy_note": "Check the hiring unit and posting for staff sponsorship.",
+    "cap_basis": "University system directory; verify each posting."
+  },
+  {
+    "name": "Penn Medicine",
+    "kind": "penn_medicine",
+    "public_base": "https://careers.pennmedicine.org/search/jobs",
+    "policy": "",
+    "policy_note": "Confirm the hiring entity and staff sponsorship directly.",
+    "cap_basis": "Academic health system; vacancy sponsorship unverified.",
+    "known_url": "https://careers.pennmedicine.org/jobs/18150670-clinical-systems-analyst-associate-slash-mid-slash-senior"
   }
 ]
