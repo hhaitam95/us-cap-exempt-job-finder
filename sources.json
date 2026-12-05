@@ -4,18 +4,22 @@
     "host": "upenn.wd1.myworkdayjobs.com",
     "tenant": "upenn",
     "site": "careers-at-penn",
-    "public_base": "https://wd1.myworkdaysite.com/en-US/recruiting/upenn/careers-at-penn",
+    "public_base": "https://upenn.wd1.myworkdayjobs.com/en-US/careers-at-penn",
     "policy": "https://global.upenn.edu/isss/h1b-2/",
-    "policy_note": "Certain staff positions; department approval required"
+    "policy_note": "Certain staff positions; department approval required",
+    "kind": "workday",
+    "cap_basis": "Higher education; confirm actual hiring entity"
   },
   {
     "name": "University of Washington",
     "host": "uw.wd5.myworkdayjobs.com",
     "tenant": "uw",
     "site": "UWHires",
-    "public_base": "https://wd5.myworkdaysite.com/en-US/recruiting/uw/UWHires",
+    "public_base": "https://uw.wd5.myworkdayjobs.com/en-US/UWHires",
     "policy": "https://hr.uw.edu/policies/staff-visa-sponsorship/",
-    "policy_note": "Qualifying specialized staff only"
+    "policy_note": "Qualifying specialized staff only",
+    "kind": "workday",
+    "cap_basis": "Higher education; confirm actual hiring entity"
   },
   {
     "name": "Arizona State University",
@@ -24,6 +28,36 @@
     "site": "ASUStaffCareers",
     "public_base": "https://asu.wd1.myworkdayjobs.com/en-US/ASUStaffCareers",
     "policy": "https://issc.asu.edu/faculty-scholars/h-1b-temporary-specialty-occupation",
-    "policy_note": "Separate staff H-1B process; approval required"
+    "policy_note": "Separate staff H-1B process; approval required",
+    "kind": "workday",
+    "cap_basis": "Higher education; confirm actual hiring entity"
+  },
+  {
+    "name": "University of Michigan",
+    "kind": "michigan",
+    "public_base": "https://careers.umich.edu/search-jobs?career_interest=210&position=F&regular_temporary=R",
+    "feed": "https://careers.umich.edu/search/feed/advanced?career_interest=210&position=F&regular_temporary=R",
+    "policy": "https://internationalcenter.umich.edu/fsis/nonimmigrant-statuses-processes",
+    "policy_note": "Staff classifications must require a relevant bachelor's degree",
+    "cap_basis": "Higher education; university confirms exemption",
+    "cap_source": "https://internationalcenter.umich.edu/about/news/dhs-proposes-103265-fee-cap-subject-h-1b-petitions-higher-education-institutions-exempt"
+  },
+  {
+    "name": "Allen Institute for Artificial Intelligence",
+    "kind": "greenhouse",
+    "board": "thealleninstitute",
+    "public_base": "https://allenai.org/careers",
+    "policy": "https://allenai.org/careers",
+    "policy_note": "Welcomes international applicants and sponsors visas; vacancy-specific route unconfirmed",
+    "cap_basis": "Nonprofit research organisation candidate; cap exemption not verified",
+    "cap_source": "https://allenai.org/terms/2026-12-01"
+  },
+  {
+    "name": "Michigan State University",
+    "kind": "watch",
+    "public_base": "https://careers.msu.edu/jobs/search",
+    "policy": "https://oiss.isp.msu.edu/hosting-and-hiring-units/h-1b-employees",
+    "policy_note": "H-1B employee procedure; department must consult OISS",
+    "cap_basis": "Higher education; confirm actual hiring entity"
   }
 ]

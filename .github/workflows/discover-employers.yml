@@ -11,8 +11,10 @@ on:
   push:
     paths:
       - discover_employers.py
+      - discover_aggregate.py
       - requirements.txt
-      - tests/**
+      - tests/test_discovery.py
+      - tests/test_aggregate.py
       - .github/workflows/discover-employers.yml
 
 permissions:
@@ -36,12 +38,20 @@ jobs:
           cache: pip
       - run: pip install -r requirements.txt
       - run: python -m unittest discover -s tests -v
-      - run: python discover_employers.py --years "$YEARS"
+      - name: Official historical import
+        id: official
+        continue-on-error: true
+        run: python discover_employers.py --years "$YEARS"
+      - name: Independent aggregate fallback
+        if: steps.official.outcome == 'failure'
+        run: |
+          rm -rf output
+          python discover_aggregate.py
       - name: Show summary
         run: |
           echo '### Historical employer discovery' >> "$GITHUB_STEP_SUMMARY"
           echo '```json' >> "$GITHUB_STEP_SUMMARY"
-          cat output/summary.json >> "$GITHUB_STEP_SUMMARY"
+          if test -f output/summary.json; then cat output/summary.json >> "$GITHUB_STEP_SUMMARY"; else echo "Official import failed. Third-party aggregate discovery available; not technical H-1B counts." >> "$GITHUB_STEP_SUMMARY"; fi
           echo '```' >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         with:

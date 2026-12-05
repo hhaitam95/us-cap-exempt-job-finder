@@ -1,6 +1,6 @@
 "use strict";
 const el = id => document.getElementById(id);
-let employers = [], jobs = [], page = 0, loaded = false;
+let employers = [], jobs = [], page = 0, loaded = false, aggregateMode = false;
 const pageSize = 25;
 const number = v => typeof v === "number" ? v.toLocaleString("en-US") : "—";
 const date = v => v ? String(v).slice(0,10) : "—";
@@ -9,19 +9,19 @@ function link(td, raw, label) { try { const url = new URL(raw); if (url.protocol
 function showTab(name) { for (const n of ["jobs","employers"]) { el(n+"Panel").hidden = n !== name; el(n+"Tab").classList.toggle("active", n === name); el(n+"Tab").setAttribute("aria-pressed", String(n === name)); } }
 function renderEmployers() {
  const q = el("search").value.trim().toLowerCase(), state = el("state").value;
- const matches = employers.filter(e => (!state || e.employer_state === state) && [e.employer_name,e.example_titles,e.institution_hints].join(" ").toLowerCase().includes(q));
+ const matches = employers.filter(e => (!state || e.employer_state === state) && [e.employer_name,e.example_titles,e.top_job_title,e.institution_hints].join(" ").toLowerCase().includes(q));
  const pages = Math.ceil(matches.length/pageSize);
  page = Math.max(0, Math.min(page, pages-1));
  el("employerRows").replaceChildren();
- for (const e of matches.slice(page*pageSize,(page+1)*pageSize)) { const row = el("employerRows").insertRow(); cell(row,e.employer_name);cell(row,e.employer_state);cell(row,e.certified_lca_count);cell(row,e.example_titles);cell(row,e.cap_exempt_status || "unverified"); }
- el("employerResults").textContent = loaded ? number(matches.length)+" candidate institutions — not verified sponsors" : "No successful historical import is currently published.";
+ for (const e of matches.slice(page*pageSize,(page+1)*pageSize)) { const row = el("employerRows").insertRow(); cell(row,e.employer_name);cell(row,e.employer_state);cell(row,aggregateMode?e.aggregate_lca_count:e.certified_lca_count);cell(row,e.example_titles || e.top_job_title);cell(row,e.cap_exempt_status || "unverified"); }
+ el("employerResults").textContent = (loaded || aggregateMode) ? number(matches.length)+" candidate institutions — not verified sponsors" : "No successful historical import is currently published.";
  el("page").textContent = pages ? "Page "+(page+1)+" of "+pages : "";
  el("prev").disabled = page===0;el("next").disabled = page+1>=pages;
 }
 function renderJobs() {
  const q=el("jobSearch").value.trim().toLowerCase();
  el("jobRows").replaceChildren();
- for(const j of jobs.filter(j=>[j.title,j.employer,j.location].join(" ").toLowerCase().includes(q))) { const row=el("jobRows").insertRow();cell(row,j.title);cell(row,[j.employer,j.location].filter(Boolean).join(" · "));const sponsor=cell(row,j.sponsorship_status || "unconfirmed"); if(j.policy_url){sponsor.append(document.createElement("br"));link(sponsor,j.policy_url,"Staff policy");} if(j.skills?.length){row.cells[0].append(document.createElement("br"));const note=document.createElement("small");note.textContent=j.skills.join(" · ");row.cells[0].append(note);}cell(row,[j.posted_at,j.checked_at].filter(Boolean).join(" / "));link(cell(row,""),j.url,"Official listing"); }
+ for(const j of jobs.filter(j=>[j.title,j.employer,j.location].join(" ").toLowerCase().includes(q))) { const row=el("jobRows").insertRow();cell(row,j.title);cell(row,[j.employer,j.location].filter(Boolean).join(" · "));const sponsor=cell(row,j.sponsorship_status || "unconfirmed"); if(j.policy_url){sponsor.append(document.createElement("br"));link(sponsor,j.policy_url,"Employer policy");if(j.policy_note){sponsor.append(document.createElement("br"));const n=document.createElement("small");n.textContent=j.policy_note; sponsor.append(n);}if(j.cap_basis){sponsor.append(document.createElement("br"));const n=document.createElement("small");n.textContent=j.cap_basis;sponsor.append(n);}if(j.cap_source){sponsor.append(document.createElement("br"));link(sponsor,j.cap_source,"Cap basis evidence");}} if(j.skills?.length){row.cells[0].append(document.createElement("br"));const note=document.createElement("small");note.textContent=j.skills.join(" · ");row.cells[0].append(note);}cell(row,[j.posted_at || (j.updated_at?"Updated "+date(j.updated_at):"Posted date unknown"),"Checked "+date(j.checked_at),j.closing_date?"Closes "+j.closing_date:""].filter(Boolean).join(" / "));link(cell(row,""),j.url,"Official listing"); }
 }
 el("jobsTab").addEventListener("click",()=>showTab("jobs"));
 el("employersTab").addEventListener("click",()=>showTab("employers"));
@@ -33,7 +33,9 @@ async function load() {
  try {
   const res=await fetch("data/dashboard.json",{cache:"no-cache"});if(!res.ok) throw Error("HTTP "+res.status);
   const d=await res.json(); employers=d.employers || [];jobs=d.jobs || [];loaded=d.import_available===true;
-  el("employerCount").textContent=loaded?number(employers.length):"—";
+  aggregateMode=!loaded && Boolean(d.aggregate?.candidates?.length); if(aggregateMode){employers=d.aggregate.candidates;el("aggregateNote").hidden=false;el("aggregateNote").textContent=d.aggregate.warning+" Coverage: "+d.aggregate.coverage+".";el("countLabel").textContent="All certified LCAs (aggregate)";link(el("aggregateNote"),d.aggregate.source," Dataset source");}
+  el("employerCount").textContent=(loaded || aggregateMode)?number(employers.length):"—";
+  for(const s of d.watchlist || []){const div=document.createElement("div");div.className="list-group-item";const name=document.createElement("strong");name.textContent=s.name;div.append(name,document.createElement("br"));const note=document.createElement("small");note.textContent=s.policy_note+" · "+s.cap_basis+" · "+(s.kind==="watch"?"Manual watchlist":"Automated pilot");div.append(note,document.createElement("br"));link(div,s.public_base,"Careers");div.append(" · ");link(div,s.policy,"Immigration policy");if(s.cap_source){div.append(" · ");link(div,s.cap_source,"Cap-exemption evidence");}el("watchlist").append(div);}
   el("lcaCount").textContent=number(d.summary?.matching_certified_lcas);
   el("lastImport").textContent=date(d.import_at);
   const coverage=d.job_sources || []; const ok=coverage.filter(x=>x.status==="success").length; el("jobCount").textContent=ok?number(jobs.length):"—";

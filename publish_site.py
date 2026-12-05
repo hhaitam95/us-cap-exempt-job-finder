@@ -22,11 +22,16 @@ def build(source, dest, status, imported_at, jobs_file=Path('vacancy-data/jobs.j
     else:
         (out / "institution_candidates.csv").unlink(missing_ok=True)
     vacancy = json.loads(jobs_file.read_text(encoding='utf-8')) if jobs_file.is_file() else {}
+    aggregate_file=source / "aggregate_candidates.json"
+    aggregate=json.loads(aggregate_file.read_text(encoding="utf-8")) if aggregate_file.is_file() and not available else {}
+    watchlist=json.loads(Path("sources.json").read_text(encoding="utf-8"))
     result = {
         "published_at": datetime.now(timezone.utc).isoformat(),
         "import_available": available,
         "import_at": imported_at if available else None,
-        "latest_import_status": status,
+        "latest_import_status": "official blocked; aggregate fallback" if aggregate else status,
+        "aggregate": aggregate,
+        "watchlist": watchlist,
         "summary": summary,
         "employers": records,
         "jobs_connected": bool(vacancy),

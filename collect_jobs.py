@@ -4,7 +4,10 @@ import re
 import time
 from datetime import datetime, timezone
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import urlsplit, urljoin
+from xml.etree import ElementTree as ET
+from html import unescape
+from datetime import date
 
 import requests
 from bs4 import BeautifulSoup
@@ -28,7 +31,7 @@ def json_request(session, method, url, **kwargs):
     response=session.request(method,url,timeout=(10,30),**kwargs)
     response.raise_for_status()
     return response.json()
-def scan(session, s):
+def scan_workday(session, s):
     api=f"https://{s['host']}/wday/cxs/{s['tenant']}/{s['site']}"
     candidates={}
     for query in QUERIES:
@@ -63,9 +66,91 @@ def scan(session, s):
             results.append({"title":title,"employer":s["name"],"location":data.get("location") or j.get("locationsText",""),
             "url":s["public_base"]+path,"posted_at":j.get("postedOn",""),"checked_at":now(),
             "sponsorship_status":"Unconfirmed — staff policy exists","policy_url":s["policy"],"policy_note":s["policy_note"],
-            "skills":skills,"fit_score":len(skills)+3*("Veeva/Vault" in skills)})
+            "skills":skills,"fit_score":len(skills)+3*("Veeva/Vault" in skills), "cap_basis":s.get("cap_basis",""), "cap_source":s.get("cap_source","")})
         time.sleep(.25)
     return results
+
+def job_record(s, title, description, url, location="", posted="", updated=""):
+    skills=classify(title,description)
+    if not skills or urlsplit(url).scheme!="https":
+        return None
+    return {"title":title,"employer":s["name"],"location":location,"url":url,
+            "posted_at":posted,"updated_at":updated,"checked_at":now(),
+            "sponsorship_status":"Unconfirmed — employer policy exists",
+            "policy_url":s["policy"],"policy_note":s["policy_note"],
+            "cap_basis":s.get("cap_basis","Unverified"),"cap_source":s.get("cap_source",""),
+            "skills":skills,"fit_score":len(skills)+3*("Veeva/Vault" in skills)}
+def scan_greenhouse(session,s):
+    data=json_request(session,"GET",f"https://boards-api.greenhouse.io/v1/boards/{s['board']}/jobs",params={"content":"true"})
+    postings=data.get("jobs")
+    if not isinstance(postings,list):
+        raise ValueError("Unexpected Greenhouse schema")
+    results=[]
+    for j in postings:
+        title=j.get("title","")
+        if not TARGET.search(title) or EXCLUDE.search(title):
+            continue
+        description=BeautifulSoup(unescape(j.get("content") or ""),"html.parser").get_text(" ",strip=True)
+        if not description:
+            raise ValueError("Missing Greenhouse job description")
+        row=job_record(s,title,description,j.get("absolute_url",""),(j.get("location") or {}).get("name",""),updated=j.get("updated_at",""))
+        if row:
+            results.append(row)
+    return results
+
+def parse_michigan_feed(content):
+    root=ET.fromstring(content)
+    if root.tag!="rss" or root.find("channel") is None:
+        raise ValueError("Unexpected Michigan RSS schema")
+    return [(x.findtext("title",""),x.findtext("link",""),x.findtext("pubDate",""))
+            for x in root.findall("./channel/item")]
+def scan_michigan(session,s):
+    response=session.get(s["feed"],timeout=(10,30),headers={"Accept":"application/rss+xml, application/xml, text/xml"})
+    response.raise_for_status()
+    try:
+        entries=parse_michigan_feed(response.content)
+    except ET.ParseError as exc:
+        raise ValueError("Invalid Michigan feed XML") from exc
+    results=[]
+    seen=set()
+    for title,raw,posted in entries:
+        url=urljoin(s["public_base"],raw)
+        if urlsplit(url).hostname!="careers.umich.edu" or not urlsplit(url).path.startswith("/job_detail/"):
+            continue
+        if url in seen or not TARGET.search(title) or EXCLUDE.search(title):
+            continue
+        seen.add(url)
+        time.sleep(1)
+        detail=session.get(url,timeout=(10,30),headers={"Accept":"text/html"})
+        if detail.status_code in (404,410):
+            continue
+        detail.raise_for_status()
+        soup=BeautifulSoup(detail.text,"html.parser")
+        main=soup.find("main") or soup
+        desc=main.get_text(" ",strip=True)
+        if not re.search(r"\b(?:Job Opening ID|Job Detail)\b",desc,re.I):
+            raise ValueError("Michigan job detail schema changed")
+        dates=re.search(r"Posting Begin/End Date\s*(\d{1,2}/\d{1,2}/\d{4})\s*[-–]\s*(\d{1,2}/\d{1,2}/\d{4})",desc,re.I)
+        # Be conservative: only report an opening with an unexpired listed end date.
+        if not dates:
+            continue
+        end=datetime.strptime(dates.group(2),"%m/%d/%Y").date()
+        if end<datetime.now(timezone.utc).date():
+            continue
+        row=job_record(s,title,desc,url,"Michigan",datetime.strptime(dates.group(1),"%m/%d/%Y").date().isoformat())
+        if row:
+            row["closing_date"]=end.isoformat()
+            results.append(row)
+    return results
+
+def scan(session,s):
+    kind=s.get("kind","workday")
+    if kind=="greenhouse":
+        return scan_greenhouse(session,s)
+    if kind=="michigan":
+        return scan_michigan(session,s)
+    return scan_workday(session,s)
+
 def main():
     sources=json.loads(Path("sources.json").read_text())
     output=Path("vacancy-output")
@@ -74,6 +159,8 @@ def main():
     with requests.Session() as session:
         session.headers.update({"User-Agent":"CapExemptJobFinder/0.2 (public job listing research)","Accept":"application/json"})
         for s in sources:
+            if s.get("kind")=="watch":
+                continue
             try:
                 found=scan(session,s)
                 jobs.extend(found)
