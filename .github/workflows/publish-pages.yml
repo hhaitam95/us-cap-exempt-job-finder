@@ -8,7 +8,7 @@ on:
       - .github/workflows/publish-pages.yml
   workflow_dispatch:
   workflow_run:
-    workflows: ["Discover historical H-1B employers"]
+    workflows: ["Discover historical H-1B employers", "Discover live vacancies"]
     types: [completed]
     branches: [main]
 permissions:
@@ -50,6 +50,21 @@ jobs:
           name: employer-discovery
           path: import-data
           run-id: ${{ steps.source.outputs.run_id }}
+          github-token: ${{ github.token }}
+      - name: Find latest vacancy artifact
+        id: vacancies
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          id=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=live-vacancies&per_page=100" --jq '[.artifacts[] | select(.expired == false and .workflow_run.head_branch == "main")] | sort_by(.created_at) | last | .workflow_run.id // empty')
+          echo "run_id=$id" >> "$GITHUB_OUTPUT"
+      - name: Download vacancy snapshot
+        if: steps.vacancies.outputs.run_id != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: live-vacancies
+          path: vacancy-data
+          run-id: ${{ steps.vacancies.outputs.run_id }}
           github-token: ${{ github.token }}
       - name: Generate and check static data
         env:

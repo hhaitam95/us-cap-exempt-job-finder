@@ -1,0 +1,38 @@
+name: Discover live vacancies
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 15 * * *'
+  push:
+    branches: [main]
+    paths:
+      - collect_jobs.py
+      - sources.json
+      - tests/test_jobs.py
+      - .github/workflows/discover-jobs.yml
+permissions:
+  contents: read
+concurrency:
+  group: vacancy-discovery
+  cancel-in-progress: false
+jobs:
+  discover:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r requirements.txt
+      - run: python -m unittest discover -s tests -v
+      - run: python collect_jobs.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: live-vacancies
+          path: vacancy-output/jobs.json
+          if-no-files-found: error
+          retention-days: 30
+      - name: Check source coverage
+        run: |
+          python -c 'import json; d=json.load(open("vacancy-output/jobs.json")); assert any(s["status"]=="success" for s in d["sources"]), "All job sources failed; see artifact for details"'

@@ -76,7 +76,10 @@ def discover(session, years):
         except requests.RequestException as exc:
             print(f"Index unavailable: {page}: {exc}")
     if not found:
-        raise RuntimeError("No official LCA XLSX links found. Supply local files with --input.")
+        # Direct URL published on the official OFLC index; no proxy or access bypass.
+        if years != 1:
+            raise RuntimeError("Index unavailable; direct fallback covers FY2026 only. Use --years 1.")
+        return ["https://www.dol.gov/media/LCA_Disclosure_Data_FY2026_Q4.xlsx"]
     selected = []
     for year in sorted({y for y, q in found}, reverse=True)[:years]:
         # Use the latest cumulative disclosure for each fiscal year.

@@ -6,7 +6,7 @@ import shutil
 from datetime import datetime, timezone
 from pathlib import Path
 
-def build(source, dest, status, imported_at):
+def build(source, dest, status, imported_at, jobs_file=Path('vacancy-data/jobs.json')):
     out = dest / "data"
     out.mkdir(parents=True, exist_ok=True)
     records, summary = [], {}
@@ -21,6 +21,7 @@ def build(source, dest, status, imported_at):
         shutil.copyfile(source / "institution_candidates.csv", out / "institution_candidates.csv")
     else:
         (out / "institution_candidates.csv").unlink(missing_ok=True)
+    vacancy = json.loads(jobs_file.read_text(encoding='utf-8')) if jobs_file.is_file() else {}
     result = {
         "published_at": datetime.now(timezone.utc).isoformat(),
         "import_available": available,
@@ -28,8 +29,10 @@ def build(source, dest, status, imported_at):
         "latest_import_status": status,
         "summary": summary,
         "employers": records,
-        "jobs_connected": False,
-        "jobs": [],
+        "jobs_connected": bool(vacancy),
+        "jobs": vacancy.get("jobs", []),
+        "job_sources": vacancy.get("sources", []),
+        "jobs_checked_at": vacancy.get("checked_at"),
     }
     (out / "dashboard.json").write_text(json.dumps(result, ensure_ascii=False), encoding="utf-8")
 

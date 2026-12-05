@@ -1,0 +1,29 @@
+[
+  {
+    "name": "University of Pennsylvania",
+    "host": "upenn.wd1.myworkdayjobs.com",
+    "tenant": "upenn",
+    "site": "careers-at-penn",
+    "public_base": "https://wd1.myworkdaysite.com/en-US/recruiting/upenn/careers-at-penn",
+    "policy": "https://global.upenn.edu/isss/h1b-2/",
+    "policy_note": "Certain staff positions; department approval required"
+  },
+  {
+    "name": "University of Washington",
+    "host": "uw.wd5.myworkdayjobs.com",
+    "tenant": "uw",
+    "site": "UWHires",
+    "public_base": "https://wd5.myworkdaysite.com/en-US/recruiting/uw/UWHires",
+    "policy": "https://hr.uw.edu/policies/staff-visa-sponsorship/",
+    "policy_note": "Qualifying specialized staff only"
+  },
+  {
+    "name": "Arizona State University",
+    "host": "asu.wd1.myworkdayjobs.com",
+    "tenant": "asu",
+    "site": "ASUStaffCareers",
+    "public_base": "https://asu.wd1.myworkdayjobs.com/en-US/ASUStaffCareers",
+    "policy": "https://issc.asu.edu/faculty-scholars/h-1b-temporary-specialty-occupation",
+    "policy_note": "Separate staff H-1B process; approval required"
+  }
+]

@@ -21,7 +21,7 @@ function renderEmployers() {
 function renderJobs() {
  const q=el("jobSearch").value.trim().toLowerCase();
  el("jobRows").replaceChildren();
- for(const j of jobs.filter(j=>[j.title,j.employer,j.location].join(" ").toLowerCase().includes(q))) { const row=el("jobRows").insertRow();cell(row,j.title);cell(row,[j.employer,j.location].filter(Boolean).join(" · "));cell(row,j.sponsorship_status || "unconfirmed");cell(row,[j.posted_at,j.checked_at].filter(Boolean).join(" / "));link(cell(row,""),j.url,"Official listing"); }
+ for(const j of jobs.filter(j=>[j.title,j.employer,j.location].join(" ").toLowerCase().includes(q))) { const row=el("jobRows").insertRow();cell(row,j.title);cell(row,[j.employer,j.location].filter(Boolean).join(" · "));const sponsor=cell(row,j.sponsorship_status || "unconfirmed"); if(j.policy_url){sponsor.append(document.createElement("br"));link(sponsor,j.policy_url,"Staff policy");} if(j.skills?.length){row.cells[0].append(document.createElement("br"));const note=document.createElement("small");note.textContent=j.skills.join(" · ");row.cells[0].append(note);}cell(row,[j.posted_at,j.checked_at].filter(Boolean).join(" / "));link(cell(row,""),j.url,"Official listing"); }
 }
 el("jobsTab").addEventListener("click",()=>showTab("jobs"));
 el("employersTab").addEventListener("click",()=>showTab("employers"));
@@ -36,15 +36,15 @@ async function load() {
   el("employerCount").textContent=loaded?number(employers.length):"—";
   el("lcaCount").textContent=number(d.summary?.matching_certified_lcas);
   el("lastImport").textContent=date(d.import_at);
-  el("jobCount").textContent=d.jobs_connected?number(jobs.length):"—";
+  const coverage=d.job_sources || []; const ok=coverage.filter(x=>x.status==="success").length; el("jobCount").textContent=ok?number(jobs.length):"—";
   el("jobsEmpty").hidden=d.jobs_connected && jobs.length>0;
-  if(d.jobs_connected && !jobs.length) el("jobsEmpty").textContent="The latest published vacancy search returned no matching leads.";
+  if(d.jobs_connected && !jobs.length) el("jobsEmpty").textContent=ok?"No matching leads in the successfully scanned sources.":"Vacancy collection failed for every source; no conclusions can be drawn.";
   el("jobResults").hidden=!d.jobs_connected || !jobs.length;
   el("download").hidden=!loaded;
   const state=el("state");for(const v of [...new Set(employers.map(e=>e.employer_state).filter(Boolean))].sort()){const o=document.createElement("option");o.value=v;o.textContent=v;state.append(o);}
   const status=el("status");status.className="alert "+(loaded && d.latest_import_status==="success"?"alert-info":"alert-warning");
   status.textContent=(loaded?"Historical snapshot available. ":"No successful historical import available. ")+"Latest completed import: "+(d.latest_import_status || "not run")+". Published "+date(d.published_at)+". "+(!d.jobs_connected?"Live vacancy collection is not connected yet.":"");
-  renderEmployers();renderJobs();
+  if(d.jobs_connected){status.textContent+=" Jobs checked "+date(d.jobs_checked_at)+"; sources succeeded "+ok+"/"+coverage.length+". "+coverage.filter(x=>x.status!=="success").map(x=>x.employer+": source failed").join("; "); if(ok<coverage.length)status.className="alert alert-warning";} renderEmployers();renderJobs();
  } catch(e) { el("status").className="alert alert-danger";el("status").textContent="Unable to load published data. Check GitHub Actions for deployment status.";renderEmployers(); }
 }
 load();
