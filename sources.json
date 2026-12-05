@@ -36,7 +36,6 @@
     "name": "University of Michigan",
     "kind": "michigan",
     "public_base": "https://careers.umich.edu/search-jobs?career_interest=210&position=F&regular_temporary=R",
-    "feed": "https://careers.umich.edu/search/feed/advanced?career_interest=210&position=F&regular_temporary=R",
     "policy": "https://internationalcenter.umich.edu/fsis/nonimmigrant-statuses-processes",
     "policy_note": "Staff classifications must require a relevant bachelor's degree",
     "cap_basis": "Higher education; university confirms exemption",

@@ -1,13 +1,9 @@
 import unittest
-from collect_jobs import parse_michigan_feed, job_record, scan_greenhouse
+from collect_jobs import job_record, scan_greenhouse
 from discover_aggregate import select
 from unittest.mock import patch
 
 class SourceTests(unittest.TestCase):
-    def test_feed(self):
-        self.assertEqual(parse_michigan_feed(b"<rss><channel><item><title>Systems Analyst</title><link>https://careers.umich.edu/job_detail/1/x</link></item></channel></rss>")[0][0],"Systems Analyst")
-        with self.assertRaises(ValueError):
-            parse_michigan_feed(b"<html/>")
     def test_aggregate_is_not_technical(self):
         base={"employer_name":"Example University","employer_state":"MI","top_job_title":"Professor","lca_certified_total":"7","visa_classes":"E-3 Australian; H-1B"}
         r=select([base])[0]

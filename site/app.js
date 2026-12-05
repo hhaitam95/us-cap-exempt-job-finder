@@ -18,6 +18,18 @@ function renderEmployers() {
  el("page").textContent = pages ? "Page "+(page+1)+" of "+pages : "";
  el("prev").disabled = page===0;el("next").disabled = page+1>=pages;
 }
+function showFailedBoards(coverage, watchlist) {
+ const boards = new Map(watchlist.map(source => [source.name, source.public_base]));
+ const list = el("failedBoardLinks");
+ list.replaceChildren();
+ for (const source of coverage) {
+  if (source.status !== "failed" || !boards.has(source.employer)) continue;
+  const item = document.createElement("li");
+  link(item, boards.get(source.employer), source.employer);
+  list.append(item);
+ }
+ el("failedBoards").hidden = !list.childElementCount;
+}
 function renderJobs() {
  const q=el("jobSearch").value.trim().toLowerCase();
  el("jobRows").replaceChildren();
@@ -39,6 +51,13 @@ async function load() {
   el("lcaCount").textContent=number(d.summary?.matching_certified_lcas);
   el("lastImport").textContent=date(d.import_at);
   const coverage=d.job_sources || []; const ok=coverage.filter(x=>x.status==="success").length; el("jobCount").textContent=ok?number(jobs.length):"—";
+  const michigan = coverage.find(source => source.employer === "University of Michigan");
+  if (michigan?.unique_postings != null) {
+   const summary = el("michiganCoverage");
+   summary.hidden = false;
+   summary.textContent = "U-M Careers: " + michigan.unique_postings + " postings found, " + michigan.descriptions_checked + " matching titles checked, " + (michigan.matches ?? "unknown") + " leads.";
+  }
+  showFailedBoards(coverage, d.watchlist || []);
   el("jobsEmpty").hidden=d.jobs_connected && jobs.length>0;
   if(d.jobs_connected && !jobs.length) el("jobsEmpty").textContent=ok?"No matching leads in the successfully scanned sources.":"Vacancy collection failed for every source; no conclusions can be drawn.";
   el("jobResults").hidden=!d.jobs_connected || !jobs.length;

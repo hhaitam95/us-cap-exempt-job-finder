@@ -5,9 +5,9 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlsplit, urljoin
-from xml.etree import ElementTree as ET
+from zoneinfo import ZoneInfo
 from html import unescape
-from datetime import date
+from email.utils import parsedate_to_datetime
 
 import requests
 from bs4 import BeautifulSoup
@@ -15,12 +15,18 @@ from discover_employers import TARGET
 
 EXCLUDE = re.compile(r"\b(?:director|manager|principal|senior|lead|architect|intern|student|faculty|professor|help\s?desk)\b", re.I)
 NO_SPONSOR = re.compile(r"(?:\bno (?:visa |immigration |h-?1b )?sponsorship\b|(?:not|unable to|cannot|will not|does not|do not)\s+(?:be\s+)?(?:provide|offer|consider|support|sponsor|eligible for|available for)\b.{0,80}\b(?:visa|sponsorship|h-?1b)\b|\b(?:visa|immigration|h-?1b)\s+sponsorship\b.{0,60}\b(?:not available|not offered|not provided|not supported|not eligible)\b|\b(?:without|without requiring)\s+(?:visa |immigration |employer )?sponsorship\b|\b(?:must|required to) (?:be|have)\b.{0,60}\b(?:u\.?s\.? citizen|security clearance|unrestricted work authorization)\b)", re.I)
+NO_SPONSOR = re.compile(NO_SPONSOR.pattern + r"|\b(?:sponsorship|visa sponsorship) (?:is|will be) unavailable\b|\b(?:does not|cannot|will not|unable to) sponsor (?:an? |employment |work |immigration )?(?:visas?|applicants?|candidates?)\b", re.I)
 SKILLS = {"Veeva/Vault":r"\b(?:veeva|sitevault|vault cdms)\b","API/integrations":r"\b(?:apis?|rest|integrations?)\b","SQL":r"\b(?:sql|mysql|database queries)\b","Linux":r"\b(?:linux|ssh|unix)\b","SSO/IAM":r"\b(?:sso|saml|oauth|ldap|identity management)\b","SaaS":r"\b(?:saas|enterprise applications?|application support)\b","Troubleshooting":r"\b(?:troubleshoot\w*|incident management|root cause|technical support)\b","Research systems":r"\b(?:clinical research|research systems|research informatics|ctms|edc)\b"}
 QUERIES=("systems analyst","system analyst","application analyst","application support","technical support","integration analyst","research computing","research informatics","identity management","Veeva","systems administrator","application specialist","developer support")
 def now():
     return datetime.now(timezone.utc).isoformat()
+def relevant_title(title):
+    # A joint intermediate/senior opening explicitly accepts the lower level.
+    level = re.sub(r"\bintermediate\s*/\s*senior\b", "intermediate", title, flags=re.I)
+    return bool(TARGET.search(title) and not EXCLUDE.search(level))
+
 def classify(title, description):
-    if not TARGET.search(title) or EXCLUDE.search(title) or NO_SPONSOR.search(description):
+    if not relevant_title(title) or NO_SPONSOR.search(description):
         return None
     skills=[name for name,pattern in SKILLS.items() if re.search(pattern,description,re.I)]
     if not skills:
@@ -29,6 +35,21 @@ def classify(title, description):
     return skills
 def json_request(session, method, url, **kwargs):
     response=session.request(method,url,timeout=(10,30),**kwargs)
+    if response.status_code == 429:
+        retry_after = response.headers.get("Retry-After")
+        delay = 5
+        if retry_after is not None:
+            try:
+                delay = int(retry_after)
+            except ValueError:
+                try:
+                    deadline = parsedate_to_datetime(retry_after)
+                    delay = (deadline - datetime.now(timezone.utc)).total_seconds()
+                except (TypeError, ValueError, OverflowError):
+                    response.raise_for_status()
+        if delay <= 30:
+            time.sleep(max(1, delay))
+            response=session.request(method,url,timeout=(10,30),**kwargs)
     response.raise_for_status()
     return response.json()
 def scan_workday(session, s):
@@ -43,7 +64,7 @@ def scan_workday(session, s):
                 raise ValueError("Unexpected job-list schema")
             for j in postings:
                 path=j.get("externalPath","")
-                if path.startswith("/job/") and TARGET.search(j.get("title","")) and not EXCLUDE.search(j.get("title","")):
+                if path.startswith("/job/") and relevant_title(j.get("title","")):
                     candidates[path]=j
             offset+=len(postings)
             if not postings or offset>=int(data.get("total",0)):
@@ -88,7 +109,7 @@ def scan_greenhouse(session,s):
     results=[]
     for j in postings:
         title=j.get("title","")
-        if not TARGET.search(title) or EXCLUDE.search(title):
+        if not relevant_title(title):
             continue
         description=BeautifulSoup(unescape(j.get("content") or ""),"html.parser").get_text(" ",strip=True)
         if not description:
@@ -98,57 +119,80 @@ def scan_greenhouse(session,s):
             results.append(row)
     return results
 
-def parse_michigan_feed(content):
-    root=ET.fromstring(content)
-    if root.tag!="rss" or root.find("channel") is None:
-        raise ValueError("Unexpected Michigan RSS schema")
-    return [(x.findtext("title",""),x.findtext("link",""),x.findtext("pubDate",""))
-            for x in root.findall("./channel/item")]
-def scan_michigan(session,s):
-    response=session.get(s["feed"],timeout=(10,30),headers={"Accept":"application/rss+xml, application/xml, text/xml"})
-    response.raise_for_status()
-    try:
-        entries=parse_michigan_feed(response.content)
-    except ET.ParseError as exc:
-        raise ValueError("Invalid Michigan feed XML") from exc
-    results=[]
-    seen=set()
-    for title,raw,posted in entries:
-        url=urljoin(s["public_base"],raw)
-        if urlsplit(url).hostname!="careers.umich.edu" or not urlsplit(url).path.startswith("/job_detail/"):
+def michigan_entries(session, source):
+    page = source["public_base"]
+    entries = {}
+    visited = set()
+    while page:
+        if page in visited or len(visited) >= 10:
+            raise ValueError("Incomplete Michigan pagination")
+        visited.add(page)
+        response = session.get(page, timeout=(10, 30))
+        response.raise_for_status()
+        soup = BeautifulSoup(response.text, "html.parser")
+        table = soup.select_one("main table")
+        if not table or "Job Opening ID" not in table.get_text(" ", strip=True):
+            raise ValueError("Michigan search table unavailable")
+        for row in table.select("tbody tr"):
+            link = row.select_one('a[href^="/job_detail/"]')
+            match = re.fullmatch(r"/job_detail/(\d+)/[^/?#]+", link["href"]) if link else None
+            if not match:
+                raise ValueError("Unexpected Michigan search row")
+            entries[match[1]] = (link.get_text(" ", strip=True), urljoin(page, link["href"]))
+        nxt = soup.select_one('.pager__item--next a, a[rel~=next]')
+        page = urljoin(page, nxt["href"]) if nxt else ""
+        if page and (urlsplit(page).netloc != "careers.umich.edu" or urlsplit(page).path != "/search-jobs"):
+            raise ValueError("Unexpected Michigan next page")
+    return entries
+
+def scan_michigan(session, s, metrics):
+    entries = michigan_entries(session, s)
+    results = []
+    metrics.update(unique_postings=len(entries), title_matches=0, descriptions_checked=0,
+                   closed=0, refusals=0, missing_deadline=0)
+    today = datetime.now(ZoneInfo("America/Detroit")).date()
+    for job_id, (title, url) in entries.items():
+        if not relevant_title(title):
             continue
-        if url in seen or not TARGET.search(title) or EXCLUDE.search(title):
-            continue
-        seen.add(url)
-        time.sleep(1)
-        detail=session.get(url,timeout=(10,30),headers={"Accept":"text/html"})
-        if detail.status_code in (404,410):
+        metrics["title_matches"] += 1
+        detail = session.get(url, timeout=(10, 30))
+        if detail.status_code in (404, 410):
+            metrics["closed"] += 1
             continue
         detail.raise_for_status()
-        soup=BeautifulSoup(detail.text,"html.parser")
-        main=soup.find("main") or soup
-        desc=main.get_text(" ",strip=True)
-        if not re.search(r"\b(?:Job Opening ID|Job Detail)\b",desc,re.I):
-            raise ValueError("Michigan job detail schema changed")
-        dates=re.search(r"Posting Begin/End Date\s*(\d{1,2}/\d{1,2}/\d{4})\s*[-–]\s*(\d{1,2}/\d{1,2}/\d{4})",desc,re.I)
-        # Be conservative: only report an opening with an unexpired listed end date.
+        main = BeautifulSoup(detail.text, "html.parser").find("main")
+        if not main or not main.select_one("h1") or main.h1.get_text(" ", strip=True) != title:
+            raise ValueError("Michigan detail does not match listing")
+        desc = main.get_text(" ", strip=True)
+        metrics["descriptions_checked"] += 1
+        dates = re.search(r"Posting Begin/End Date\s*(\d+/\d+/\d{4})\s*[-–]\s*(\d+/\d+/\d{4})", desc)
         if not dates:
+            metrics["missing_deadline"] += 1
             continue
-        end=datetime.strptime(dates.group(2),"%m/%d/%Y").date()
-        if end<datetime.now(timezone.utc).date():
+        start, end = [datetime.strptime(d, "%m/%d/%Y").date() for d in dates.groups()]
+        if not start <= today <= end or not main.select_one(f'a[href="/job_detail/apply/{job_id}"]'):
+            metrics["closed"] += 1
             continue
-        row=job_record(s,title,desc,url,"Michigan",datetime.strptime(dates.group(1),"%m/%d/%Y").date().isoformat())
+        if NO_SPONSOR.search(desc):
+            metrics["refusals"] += 1
+            continue
+        location = main.select_one(".field_job_work_location")
+        row = job_record(s, title, desc, url, location.get_text(strip=True) if location else "", start.isoformat())
         if row:
-            row["closing_date"]=end.isoformat()
+            department = main.select_one(".field_job_department")
+            row.update(closing_date=end.isoformat(), employer=department.get_text(strip=True) if department else "U-M Careers listing",
+                       sponsorship_status="Unconfirmed — verify hiring entity and sponsorship",
+                       policy_note="U-M staff policy applies only if the university is the petitioning employer.",
+                       cap_basis="Petitioning entity unverified", cap_source="")
             results.append(row)
     return results
 
-def scan(session,s):
+def scan(session,s,metrics):
     kind=s.get("kind","workday")
     if kind=="greenhouse":
         return scan_greenhouse(session,s)
     if kind=="michigan":
-        return scan_michigan(session,s)
+        return scan_michigan(session,s,metrics)
     return scan_workday(session,s)
 
 def main():
@@ -161,12 +205,13 @@ def main():
         for s in sources:
             if s.get("kind")=="watch":
                 continue
+            metrics = {}
             try:
-                found=scan(session,s)
+                found=scan(session,s,metrics)
                 jobs.extend(found)
-                coverage.append({"employer":s["name"],"status":"success","matches":len(found)})
+                coverage.append({"employer":s["name"],"status":"success","matches":len(found), **metrics})
             except (requests.RequestException,ValueError,TypeError,KeyError) as exc:
-                coverage.append({"employer":s["name"],"status":"failed","error":str(exc)[:300]})
+                coverage.append({"employer":s["name"],"status":"failed","error":str(exc)[:300], **metrics})
     jobs.sort(key=lambda j:(-j["fit_score"],j["employer"],j["title"]))
     result={"checked_at":now(),"sources":coverage,"jobs":jobs}
     (output/"jobs.json").write_text(json.dumps(result,ensure_ascii=False,indent=2),encoding="utf-8")

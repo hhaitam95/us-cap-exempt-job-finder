@@ -20,7 +20,7 @@ TARGET = re.compile(
     r"(?:technical\s+)?support|(?:business|research|clinical|enterprise|application|"
     r"computer|information|it|clinical research)\s+systems?\s+analyst|"
     r"systems?\s+analyst|integration\s+(?:analyst|engineer|specialist)|"
-    r"application\s+(?:analyst|engineer|specialist|administrator)|"
+    r"applications?\s+(?:analyst|engineer|specialist|administrator)|"
     r"technical\s+application\s+specialist|research\s+(?:informatics|computing)|"
     r"identity\s+(?:and\s+access\s+management|management)|iam\s+analyst|"
     r"systems?\s+administrator|informatics\s+analyst)\b", re.I
