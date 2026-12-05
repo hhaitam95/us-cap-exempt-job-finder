@@ -187,10 +187,67 @@ def scan_michigan(session, s, metrics):
             results.append(row)
     return results
 
+def scan_msu(session, source, metrics):
+    # The university's IT category includes generic staff classifications.
+    response = session.get(source["public_base"], timeout=(10, 30))
+    response.raise_for_status()
+    soup = BeautifulSoup(response.text, "html.parser")
+    category = soup.select_one('[data-value="area of interest: information technology"]')
+    if not category or not category.has_attr("data-count"):
+        raise ValueError(f"MSU category results unavailable (HTTP {response.status_code})")
+    links = {a["href"]: a.get_text(" ", strip=True)
+             for a in soup.select(".job-search-results-card-title a[href]")}
+    if len(links) != int(category["data-count"]):
+        raise ValueError("Incomplete MSU IT category results")
+    metrics.update(unique_postings=len(links), descriptions_checked=0)
+    found = []
+    for url, title in links.items():
+        generic = bool(re.fullmatch(r"Information Technologist (I|II)", title, re.I))
+        if not (relevant_title(title) or generic):
+            continue
+        if urlsplit(url).netloc != "careers.msu.edu" or not url.startswith("https://careers.msu.edu/jobs/"):
+            raise ValueError("Unexpected MSU posting URL")
+        detail = session.get(url, timeout=(10, 30))
+        if detail.status_code in (404, 410):
+            continue
+        detail.raise_for_status()
+        page = BeautifulSoup(detail.text, "html.parser")
+        posting = next((item for node in page.select('script[type="application/ld+json"]')
+                        for item in [json.loads(node.get_text())]
+                        if isinstance(item, dict) and item.get("@type") == "JobPosting"), None)
+        if not posting or posting.get("title") != title:
+            raise ValueError("MSU job details unavailable or mismatched")
+        metrics["descriptions_checked"] += 1
+        if posting.get("hiringOrganization", {}).get("name") != source["name"]:
+            continue
+        if not page.find("a", href=True, string=re.compile(r"^\s*Apply Now\s*$", re.I)):
+            continue
+        deadline = re.search(r"Closing at:\s*([A-Z][a-z]{2} \d{1,2} \d{4}) - (\d{1,2}:\d{2})", page.get_text(" ", strip=True))
+        if not deadline:
+            continue
+        closes = datetime.strptime(" ".join(deadline.groups()), "%b %d %Y %H:%M").replace(tzinfo=ZoneInfo("America/Detroit"))
+        if closes <= datetime.now(timezone.utc):
+            continue
+        desc = BeautifulSoup(posting["description"], "html.parser").get_text(" ", strip=True)
+        if generic and not re.search(r"specializing in identity and access management", desc, re.I):
+            continue
+        display = title + " (Identity and Access Management)" if generic else title
+        locations = posting.get("jobLocation") or []
+        address = (locations[0] if isinstance(locations, list) and locations else {}).get("address", {})
+        row = job_record(source, display, desc, url, address.get("addressLocality", ""), posting.get("datePosted", "")[:10])
+        if row:
+            row["closing_date"] = closes.date().isoformat()
+            if "export-controlled" in desc.lower():
+                row["policy_note"] += ". Posting requires ability to work with export-controlled items."
+            found.append(row)
+    return found
+
 def scan(session,s,metrics):
     kind=s.get("kind","workday")
     if kind=="greenhouse":
         return scan_greenhouse(session,s)
+    if kind=="msu":
+        return scan_msu(session,s,metrics)
     if kind=="michigan":
         return scan_michigan(session,s,metrics)
     return scan_workday(session,s)

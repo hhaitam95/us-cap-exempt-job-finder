@@ -57,3 +57,15 @@ class MichiganVacancyTest(unittest.TestCase):
         self.assertEqual(jobs[0]["cap_basis"],"Petitioning entity unverified")
         self.assertEqual(metrics["closed"],2)
         self.assertEqual(metrics["refusals"],1)
+
+class MSUCoverageTest(unittest.TestCase):
+    def test_partial_or_blocked_search_is_not_a_zero_match_scan(self):
+        from unittest.mock import Mock
+        from collect_jobs import scan_msu
+        source = {"public_base": "https://careers.msu.edu/jobs/search"}
+        for html in ["", '<li data-value="area of interest: information technology" data-count="15"></li>']:
+            with self.subTest(html=html):
+                session = Mock()
+                session.get.return_value.text = html
+                with self.assertRaises(ValueError):
+                    scan_msu(session, source, {})

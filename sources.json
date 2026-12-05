@@ -53,8 +53,8 @@
   },
   {
     "name": "Michigan State University",
-    "kind": "watch",
-    "public_base": "https://careers.msu.edu/jobs/search",
+    "kind": "msu",
+    "public_base": "https://careers.msu.edu/jobs/search?category%5B%5D=Area+of+Interest%3A+Information+Technology",
     "policy": "https://oiss.isp.msu.edu/hosting-and-hiring-units/h-1b-employees",
     "policy_note": "H-1B employee procedure; department must consult OISS",
     "cap_basis": "Higher education; confirm actual hiring entity"
