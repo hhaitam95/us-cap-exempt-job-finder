@@ -77,6 +77,7 @@ def scan_workday(session, s, metrics):
     candidates = {p.rsplit("/", 1)[-1]: p for p in s.get("known_paths", [])}
     errors = []
     results = []
+    review = []
     try:
         index = session.get(f"https://{s['host']}/{s['site']}/siteMap.xml", timeout=(5, 15))
         index.raise_for_status()
@@ -86,7 +87,13 @@ def scan_workday(session, s, metrics):
     except (requests.RequestException, ValueError, ET.ParseError) as exc:
         errors.append(str(exc))
     metrics.update(candidate_titles=len(candidates), descriptions_checked=0)
+    rate_limited = False
     for slug, path in candidates.items():
+        label = s.get("known_paths", {}).get(path) or " ".join(slug.rsplit("_", 1)[0].replace("-", " ").split())
+        candidate = {"title": label, "employer": s["name"], "url": s["public_base"] + path}
+        if rate_limited:
+            review.append(candidate)
+            continue
         api = f"https://{s['host']}/wday/cxs/{s['tenant']}/{s['site']}"
         try:
             response = session.get(api + path, timeout=(5, 15))
@@ -108,8 +115,10 @@ def scan_workday(session, s, metrics):
                 results.append(row)
         except (requests.RequestException, ValueError, KeyError, TypeError) as exc:
             errors.append(str(exc))
-            if isinstance(exc, requests.HTTPError) and exc.response.status_code == 429:
-                break
+            review.append(candidate)
+            rate_limited = isinstance(exc, requests.HTTPError) and exc.response.status_code == 429
+    if review:
+        metrics["review"] = review
     if errors:
         metrics.update(status="partial" if results or metrics.get("sitemap_entries") else "failed",
                        error=errors[0][:250])

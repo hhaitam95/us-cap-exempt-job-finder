@@ -9,9 +9,9 @@
     "policy_note": "Certain staff positions; department approval required",
     "kind": "workday",
     "cap_basis": "Higher education; confirm actual hiring entity",
-    "known_paths": [
-      "/job/Business-Systems-Analyst--Penn-Center-for-Innovation_JR00130713"
-    ]
+    "known_paths": {
+      "/job/Business-Systems-Analyst--Penn-Center-for-Innovation_JR00130713": "Business Systems Analyst, Penn Center for Innovation"
+    }
   },
   {
     "name": "University of Washington",
@@ -23,9 +23,9 @@
     "policy_note": "Qualifying specialized staff only",
     "kind": "workday",
     "cap_basis": "Higher education; confirm actual hiring entity",
-    "known_paths": [
-      "/job/Systems-Analyst---GHX_REQ-0000138395-1"
-    ]
+    "known_paths": {
+      "/job/Systems-Analyst---GHX_REQ-0000138395-1": "Systems Analyst \u2013 GHX"
+    }
   },
   {
     "name": "Arizona State University",
@@ -37,9 +37,9 @@
     "policy_note": "Separate staff H-1B process; approval required",
     "kind": "workday",
     "cap_basis": "Higher education; confirm actual hiring entity",
-    "known_paths": [
-      "/job/Systems-Analyst_JR129344-1"
-    ]
+    "known_paths": {
+      "/job/Systems-Analyst_JR129344-1": "Systems Analyst \u2013 Financial Aid Technology"
+    }
   },
   {
     "name": "University of Michigan",
@@ -88,7 +88,10 @@
     "public_base": "https://uchicago.wd5.myworkdayjobs.com/en-US/External",
     "policy": "",
     "policy_note": "Staff sponsorship policy unverified",
-    "cap_basis": "Verify the petitioning entity and cap-exemption basis"
+    "cap_basis": "Verify the petitioning entity and cap-exemption basis",
+    "known_paths": {
+      "/job/Chicago-IL/eRA-Systems-Analyst_JR35984": "eRA Systems Analyst"
+    }
   },
   {
     "name": "University of Southern California",

@@ -79,3 +79,22 @@ class BulkDiscoveryTest(unittest.TestCase):
         candidates, total = workday_paths(xml)
         self.assertEqual(total, 3)
         self.assertEqual(list(candidates), ['Systems-Analyst---GHX_REQ-123'])
+
+    def test_rate_limit_retains_seed_only_for_review_but_404_removes_it(self):
+        from unittest.mock import Mock
+        from requests import Response
+        from collect_jobs import scan_workday
+        path = "/job/Systems-Analyst_123"
+        source = {"name":"Example University", "site":"Careers", "host":"example.org",
+                  "tenant":"example", "public_base":"https://example.org/Careers",
+                  "known_paths":{path:"Systems Analyst"}}
+        for status in (429, 404):
+            with self.subTest(status=status):
+                session = Mock()
+                response = Response()
+                response.status_code = status
+                response.url = source["public_base"]
+                session.get.return_value = response
+                metrics = {}
+                self.assertEqual(scan_workday(session, source, metrics), [])
+                self.assertEqual(bool(metrics.get("review")), status == 429)
