@@ -123,3 +123,26 @@ class NationwideDiscoveryTests(unittest.TestCase):
     def test_workday_requisition_dedup(self):
         from collect_jobs import normalized_url
         self.assertEqual(normalized_url("https://x.wd1.myworkdayjobs.com/a/job/City/Systems-Analyst_JR1?utm_source=x"),normalized_url("https://x.wd1.myworkdayjobs.com/a/job/Systems-Analyst_JR1"))
+
+
+class VaultSpecializationTests(unittest.TestCase):
+    def test_description_priority(self):
+        from collect_jobs import match_details, classify
+        direct=match_details("Applications Analyst II","Support Veeva Vault RIM, SQL")
+        clinical=match_details("Applications Analyst II","Support Veeva SiteVault, SQL")
+        generic=match_details("Systems Analyst","SQL")
+        self.assertGreater(direct["fit_score"],clinical["fit_score"])
+        self.assertGreater(clinical["fit_score"],generic["fit_score"])
+        self.assertEqual(direct["match_tier"],"Direct Vault specialization")
+        self.assertEqual(clinical["match_tier"],"Transferable Vault")
+        self.assertTrue(classify("Pharmacovigilance Technology Specialist","Configure and troubleshoot safety database integrations"))
+    def test_no_medical_or_visa_false_positive(self):
+        from collect_jobs import classify,match_details
+        self.assertIsNone(classify("Drug Safety Associate","Veeva Vault Safety medical case processing"))
+        self.assertIsNone(classify("Systems Analyst","Veeva Vault RIM; visa sponsorship is not available."))
+        self.assertNotEqual(match_details("Systems Analyst","Veeva CRM")["match_tier"],"Direct Vault specialization")
+    def test_specialized_bulk_description(self):
+        from collect_jobs import bulk_review
+        row=bulk_review("Technology Specialist","Example University","https://example.org/job","Configure Vault Safety and support integrations","index",{})
+        self.assertEqual(row["match_tier"],"Direct Vault specialization")
+        self.assertIn("unverified",row["review_reason"].lower().replace("verify","unverified"))

@@ -29,12 +29,49 @@ def relevant_title(title):
     level = re.sub(r"\b(?:associate|junior|mid(?:-level)?|intermediate)\s*/\s*(?:(?:mid(?:-level)?|intermediate)\s*/\s*)?senior\b", "associate", title, flags=re.I)
     return bool((TARGET.search(title) or EXTRA_TITLE.search(title)) and not EXCLUDE.search(level))
 
+
+# Technology relevance is separate from sponsorship and applicant qualifications.
+DOMAIN_PATTERNS = (
+    ("Vault RIM", 100, r"\b(?:veeva\s+(?:vault\s+)?rim|vault\s+(?:rim|registrations|submissions(?:\s+(?:archive|publishing))?)|veeva.{0,45}regulatory information management)\b"),
+    ("Vault Safety", 100, r"\b(?:veeva\s+(?:vault\s+)?safety(?:docs)?|vault\s+safety(?:docs)?)\b"),
+    ("Vault Platform", 98, r"\b(?:veeva\s+vault\s+platform|vault\s+platform|veeva\s+vault\s+(?:administrator|administration|configuration))\b"),
+    ("Regulatory systems", 88, r"\b(?:regulatory\s+(?:information management|systems?|technology|applications?|software|database)|regulatory affairs systems?|electronic regulatory|e-?regulatory|ectd|submission publishing)\b"),
+    ("Pharmacovigilance systems", 88, r"\b(?:pharmacovigilance\s+(?:systems?|technology|applications?|database|informatics)|drug safety\s+(?:systems?|technology|applications?|database)|safety database|oracle argus|argus safety|e2b\s*\(?r[23]\)?)\b"),
+    ("Other Vault applications — transferable", 78, r"\b(?:sitevault|pennvault|vault\s+(?:clinical|cdms|edc|quality(?:docs)?|etmf|ctms|qms)|veeva\s+(?:clinical|cdms|edc|quality(?:docs)?|etmf|ctms|qms|sitevault))\b"),
+    ("Vault — application unspecified", 73, r"\bveeva\s+vault\b"),
+    ("Research systems — adjacent", 64, r"\b(?:clinical research systems?|research informatics|electronic research administration|era systems?|ctms|edc|etmf|esource|redcap|oncore|advarra|medidata rave|electronic trial master file)\b"),
+)
+TECH_DUTIES = re.compile(r"\b(?:systems?|applications?|software|platform|database|informatics|technology|technical|IT)\s+(?:analyst|administrator|engineer|specialist|support|consultant|management|configuration|implementation|integration)|\b(?:troubleshoot\w*|system administration|application support|system configuration|systems integration|software implementation|technical support|configure|configuring|system validation)\b",re.I)
+TECH_TITLE = re.compile(r"\b(?:analyst|administrator|engineer|specialist|consultant|technologist|developer|application support|technical support)\b",re.I)
+NONTECH_TITLE = re.compile(r"\b(?:physician|nurse|pharmacist|medical writer|case processor|case processing|clinical research coordinator|clinical research associate|sales|account executive)\b",re.I)
+def domain_matches(title, description=""):
+    text=title+" "+description
+    return [(label,weight) for label,weight,pattern in DOMAIN_PATTERNS if re.search(pattern,text,re.I)]
+
+def technical_candidate(title, description=""):
+    if relevant_title(title):
+        return True
+    if EXCLUDE.search(title) or NONTECH_TITLE.search(title) or not TECH_TITLE.search(title):
+        return False
+    return bool(domain_matches(title,description) and TECH_DUTIES.search(title+" "+description))
+
+def match_details(title, description=""):
+    domains=domain_matches(title,description)
+    direct=[label for label,score in domains if score>=98]
+    labels=[label for label,_ in domains]
+    priority=max((score for _,score in domains),default=45)
+    # Generic references to Vault must not overstate direct product expertise.
+    return {"domain_matches":labels,"match_tier":("Direct Vault specialization" if direct else "Regulatory / safety systems" if priority>=88 else "Transferable Vault" if priority>=73 else "Adjacent research technology" if priority>=64 else "General technical"),
+            "domain_score":priority,"fit_score":priority+min(9,sum(bool(re.search(p,title+" "+description,re.I)) for p in SKILLS.values()))}
+
+
 def classify(title, description):
     if re.search(r"\bclassified systems? administrator\b", title, re.I):
         return None
-    if not relevant_title(title) or NO_SPONSOR.search(description):
+    if not technical_candidate(title,description) or NO_SPONSOR.search(description) or CLOSED.search(description):
         return None
-    skills=[name for name,pattern in SKILLS.items() if re.search(pattern,description,re.I)]
+    skills=[name for name,pattern in SKILLS.items() if re.search(pattern,title+' '+description,re.I)]
+    skills=list(dict.fromkeys(skills+[label for label,_ in domain_matches(title,description)]))
     if not skills:
         return None
     # Do not mistake benefits, EEO boilerplate or general H-1B references for an offer.
@@ -71,7 +108,7 @@ def workday_paths(xml):
         path = "/job/" + path.split("/job/", 1)[1]
         slug = path.rsplit("/", 1)[-1]
         title = slug.rsplit("_", 1)[0].replace("-", " ")
-        if relevant_title(" ".join(title.split())):
+        if technical_candidate(" ".join(title.split())):
             paths[slug] = path
     return paths, len(locations)
 
@@ -132,10 +169,10 @@ def job_record(s, title, description, url, location="", posted="", updated=""):
         return None
     return {"title":title,"employer":s["name"],"location":location,"url":url,
             "posted_at":posted,"updated_at":updated,"checked_at":now(),
-            "sponsorship_status":"Unconfirmed — employer policy exists",
+            "sponsorship_status":"Unconfirmed — verify vacancy sponsorship",
             "policy_url":s["policy"],"policy_note":s["policy_note"],
             "cap_basis":s.get("cap_basis","Unverified"),"cap_source":s.get("cap_source",""),
-            "skills":skills,"fit_score":len(skills)+3*("Veeva/Vault" in skills)}
+            "skills":skills,**match_details(title,description)}
 def scan_greenhouse(session,s):
     data=json_request(session,"GET",f"https://boards-api.greenhouse.io/v1/boards/{s['board']}/jobs",params={"content":"true"})
     postings=data.get("jobs")
@@ -144,9 +181,9 @@ def scan_greenhouse(session,s):
     results=[]
     for j in postings:
         title=j.get("title","")
-        if not relevant_title(title):
-            continue
         description=BeautifulSoup(unescape(j.get("content") or ""),"html.parser").get_text(" ",strip=True)
+        if not technical_candidate(title,description):
+            continue
         if not description:
             raise ValueError("Missing Greenhouse job description")
         row=job_record(s,title,description,j.get("absolute_url",""),(j.get("location") or {}).get("name",""),updated=j.get("updated_at",""))
@@ -187,7 +224,7 @@ def scan_michigan(session, s, metrics):
                    closed=0, refusals=0, missing_deadline=0)
     today = datetime.now(ZoneInfo("America/Detroit")).date()
     for job_id, (title, url) in entries.items():
-        if not relevant_title(title):
+        if not technical_candidate(title):
             continue
         metrics["title_matches"] += 1
         detail = session.get(url, timeout=(10, 30))
@@ -238,7 +275,7 @@ def scan_msu(session, source, metrics):
     found = []
     for url, title in links.items():
         generic = bool(re.fullmatch(r"Information Technologist (I|II)", title, re.I))
-        if not (relevant_title(title) or generic):
+        if not (technical_candidate(title) or generic):
             continue
         if urlsplit(url).netloc != "careers.msu.edu" or not url.startswith("https://careers.msu.edu/jobs/"):
             raise ValueError("Unexpected MSU posting URL")
@@ -283,7 +320,7 @@ def scan_uc_directory(session, source, metrics):
     review = {}
     seen = set()
     errors = []
-    for query in ("systems analyst", "application support", "application analyst", "research informatics"):
+    for query in ("Veeva", "regulatory systems", "clinical research systems", "research informatics", "systems analyst", "application support", "application analyst"):
         url = source["public_base"]
         params = {"keywords": query, "search": ""}
         for _ in range(5):
@@ -300,13 +337,14 @@ def scan_uc_directory(session, source, metrics):
                         continue
                     target = link["href"]
                     title = link.get_text(" ", strip=True)
-                    if urlsplit(target).scheme != "https" or not relevant_title(title):
+                    summary = card.select_one(".jdesc")
+                    desc = summary.get_text(" ",strip=True) if summary else ""
+                    if urlsplit(target).scheme != "https" or not technical_candidate(title,desc):
                         continue
                     organization = card.select_one(".jloc")
-                    summary = card.select_one(".jdesc")
                     if summary and NO_SPONSOR.search(summary.get_text(" ", strip=True)):
                         continue
-                    review[target] = {"title": title, "employer": "UC · " + (organization.get_text(strip=True) if organization else "See posting"), "url": target}
+                    review[target] = {"title": title, "employer": "UC · " + (organization.get_text(strip=True) if organization else "See posting"), "url": target, **match_details(title,desc)}
                 seen.update(a["href"] for a in page.select(".jobspot a.jtitle[href]"))
                 nxt = page.select_one("li.next:not(.disabled) a[href], a[rel=next]")
                 if not nxt:
@@ -344,10 +382,7 @@ def scan_penn_medicine(session, source, metrics):
 
 # Bulk discovery is independent of employer-site access. Results stay in the review
 # queue until official vacancy and sponsorship information can be verified.
-BULK_QUERIES=("systems analyst","application analyst","applications analyst",
-              "application support","technical support engineer","integration analyst",
-              "research informatics","research systems","Veeva","systems administrator",
-              "identity management","product support engineer")
+BULK_QUERIES=("Veeva Vault","Veeva RIM","Vault Safety","regulatory systems","pharmacovigilance systems","drug safety systems","Veeva SiteVault","clinical research systems","research informatics","electronic research administration","systems analyst","application analyst","applications analyst","application support","technical support engineer","integration analyst","research systems","systems administrator","identity management","product support engineer")
 INSTITUTION_HINT = re.compile(r"\b(?:university|universities|college|hospital|health(?:care)?|medical|clinic|foundation|institute|research|laborator(?:y|ies)|nonprofit|non-profit|museum|school)\b",re.I)
 CLOSED = re.compile(r"\b(?:no longer accepting applications|position has been filled|job is no longer available|posting has closed|applications are closed)\b",re.I)
 def employer_key(name):
@@ -388,7 +423,7 @@ def normalized_url(url):
     return urlunsplit((p.scheme,p.netloc,p.path.rstrip("/"),query,""))
 
 def bulk_review(title, company, url, description, source, registry, date_label="", location="", salary=""):
-    if not relevant_title(title) or not safe_url(url) or NO_SPONSOR.search(description) or CLOSED.search(description):
+    if not technical_candidate(title,description) or not safe_url(url) or NO_SPONSOR.search(description) or CLOSED.search(description):
         return None
     if re.search(r"\b(?:active|current|required)\s+(?:secret|top secret|TS/SCI)\s+clearance\b", description,re.I):
         return None
@@ -405,7 +440,7 @@ def bulk_review(title, company, url, description, source, registry, date_label="
     return {"title":title,"employer":company,"url":url,"source":source,
             "review_reason":evidence,"policy_url":(known or {}).get("policy",""),
             "skills":skills,"location":location,"date_label":date_label,"salary":salary,
-            "fit_score":len(skills)+3*("Veeva/Vault" in skills)+(2 if known else 0)}
+            **match_details(title,description)}
 
 def parse_yubhub(data):
     # The public API reference documents search and pagination but its live response
@@ -491,7 +526,7 @@ def scan_bulk_index(session,source,metrics):
                     if key in seen:
                         continue
                     seen.add(key)
-                    if relevant_title(title):
+                    if technical_candidate(title,desc):
                         metrics["title_matches"]+=1
                     desc=BeautifulSoup(unescape(desc),"html.parser").get_text(" ",strip=True)
                     item=bulk_review(title,company,url,desc, "YubHub (CC BY 4.0)" if is_yub else "Himalayas (remote jobs)",registry,label,location,salary)
@@ -654,6 +689,24 @@ def collect_source(source):
         except (requests.RequestException, ValueError, TypeError, KeyError) as exc:
             return [], {"employer": source["name"], "status": "failed", "error": str(exc)[:300], **metrics}
 
+
+def researched_leads():
+    """Dated web research only, never promote to verified openings."""
+    rows=json.loads(Path("research_leads.json").read_text(encoding="utf-8"))
+    today=datetime.now(timezone.utc).date().isoformat()
+    result=[]
+    for row in rows:
+        if row["expires_at"]<today or not safe_url(row["url"]):
+            continue
+        description=row.get("description","")
+        if not technical_candidate(row["title"],description) or NO_SPONSOR.search(description) or CLOSED.search(description):
+            continue
+        item={k:v for k,v in row.items() if k!="description"}
+        item.update(match_details(row["title"],description))
+        item["date_label"]="Researched "+row["researched_at"]+" — recheck before applying"
+        result.append(item)
+    return result
+
 def main():
     sources = json.loads(Path("sources.json").read_text())
     output = Path("vacancy-output")
@@ -663,6 +716,9 @@ def main():
         for rows, report in pool.map(collect_source, (s for s in sources if s.get("kind") != "watch")):
             jobs.extend(rows)
             coverage.append(report)
+    manual=researched_leads()
+    if manual:
+        coverage.append({"employer":"Dated research leads","status":"manual","matches":0,"review":manual})
     jobs=list({normalized_url(j["url"]):j for j in jobs}.values())
     jobs.sort(key=lambda j:(-j["fit_score"],j["employer"],j["title"]))
     result={"checked_at":now(),"sources":coverage,"jobs":jobs}

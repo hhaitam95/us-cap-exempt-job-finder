@@ -199,5 +199,46 @@
     "policy": "https://humanresources.ku.edu/international-employment",
     "policy_note": "Sponsorship requires position to require a specialized bachelor's degree; alternative minimum qualifications can be problematic. https://services.ku.edu/TDClient/818/Portal/KB/PrintArticle?ID=21041",
     "cap_basis": "Higher education; confirm actual petitioning entity"
+  },
+  {
+    "name": "Mass General Brigham",
+    "kind": "workday",
+    "host": "massgeneralbrigham.wd1.myworkdayjobs.com",
+    "tenant": "massgeneralbrigham",
+    "site": "MGBExternal",
+    "public_base": "https://massgeneralbrigham.wd1.myworkdayjobs.com/en-US/MGBExternal",
+    "policy": "",
+    "policy_note": "Research application roles have previously mentioned SiteVault; verify employer and staff sponsorship.",
+    "cap_basis": "Academic health system; exact petitioning entity unverified"
+  },
+  {
+    "name": "Thomas Jefferson University",
+    "kind": "watch",
+    "public_base": "https://www.jefferson.edu/international-services.html",
+    "policy": "https://www.jefferson.edu/international-services/departments/h1b-workers/initiate-sponsorship.html",
+    "policy_note": "Employee H-1B process; exact vacancy approval required.",
+    "cap_basis": "Higher education; confirm actual petitioner"
+  },
+  {
+    "name": "Oklahoma State University",
+    "kind": "watch",
+    "public_base": "https://jobs.okstate.edu/",
+    "policy": "https://hr.okstate.edu/consulting-services/international-emp-services/employment",
+    "policy_note": "Staff H-1B requires institutional exception.",
+    "cap_basis": "Higher education; confirm actual petitioner"
+  },
+  {
+    "name": "Louisiana State University",
+    "kind": "workday",
+    "host": "lsu.wd1.myworkdayjobs.com",
+    "tenant": "lsu",
+    "site": "LSU",
+    "public_base": "https://lsu.wd1.myworkdayjobs.com/en-US/LSU",
+    "policy": "",
+    "policy_note": "Staff sponsorship policy not yet verified",
+    "cap_basis": "Higher education; confirm actual petitioner",
+    "known_paths": {
+      "/job/Research-Administration-Systems-Analyst-1_R00122183": "Research Administration Systems Analyst 1"
+    }
   }
 ]

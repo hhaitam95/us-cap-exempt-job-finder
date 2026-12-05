@@ -33,7 +33,7 @@ function showFailedBoards(coverage, watchlist) {
 function renderJobs() {
  const q=el("jobSearch").value.trim().toLowerCase();
  el("jobRows").replaceChildren();
- for(const j of jobs.filter(j=>[j.title,j.employer,j.location].join(" ").toLowerCase().includes(q))) { const row=el("jobRows").insertRow();cell(row,j.title);cell(row,[j.employer,j.location].filter(Boolean).join(" · "));const sponsor=cell(row,j.sponsorship_status || "unconfirmed"); if(j.policy_url){sponsor.append(document.createElement("br"));link(sponsor,j.policy_url,"Employer policy");if(j.policy_note){sponsor.append(document.createElement("br"));const n=document.createElement("small");n.textContent=j.policy_note; sponsor.append(n);}if(j.cap_basis){sponsor.append(document.createElement("br"));const n=document.createElement("small");n.textContent=j.cap_basis;sponsor.append(n);}if(j.cap_source){sponsor.append(document.createElement("br"));link(sponsor,j.cap_source,"Cap basis evidence");}} if(j.skills?.length){row.cells[0].append(document.createElement("br"));const note=document.createElement("small");note.textContent=j.skills.join(" · ");row.cells[0].append(note);}cell(row,[j.posted_at || (j.updated_at?"Updated "+date(j.updated_at):"Posted date unknown"),"Checked "+date(j.checked_at),j.closing_date?"Closes "+j.closing_date:""].filter(Boolean).join(" / "));link(cell(row,""),j.url,"Official listing"); }
+ for(const j of jobs.filter(j=>[j.title,j.employer,j.location].join(" ").toLowerCase().includes(q))) { const row=el("jobRows").insertRow();cell(row,j.title);cell(row,[j.employer,j.location].filter(Boolean).join(" · "));const sponsor=cell(row,j.sponsorship_status || "unconfirmed"); if(j.policy_url){sponsor.append(document.createElement("br"));link(sponsor,j.policy_url,"Employer policy");if(j.policy_note){sponsor.append(document.createElement("br"));const n=document.createElement("small");n.textContent=j.policy_note; sponsor.append(n);}if(j.cap_basis){sponsor.append(document.createElement("br"));const n=document.createElement("small");n.textContent=j.cap_basis;sponsor.append(n);}if(j.cap_source){sponsor.append(document.createElement("br"));link(sponsor,j.cap_source,"Cap basis evidence");}} if(j.skills?.length){row.cells[0].append(document.createElement("br"));const note=document.createElement("small");note.textContent=[j.match_tier,j.skills.join(" · ")].filter(Boolean).join(" — ");row.cells[0].append(note);}cell(row,[j.posted_at || (j.updated_at?"Updated "+date(j.updated_at):"Posted date unknown"),"Checked "+date(j.checked_at),j.closing_date?"Closes "+j.closing_date:""].filter(Boolean).join(" / "));link(cell(row,""),j.url,"Official listing"); }
 }
 el("jobsTab").addEventListener("click",()=>showTab("jobs"));
 el("employersTab").addEventListener("click",()=>showTab("employers"));
@@ -47,8 +47,8 @@ function reviewKey(raw) {
 function renderReview() {
  const q=el("reviewSearch").value.trim().toLowerCase(), list=el("reviewLinks");
  list.replaceChildren();
- const filtered=reviewJobs.filter(j=>[j.title,j.employer,j.location,j.source,...(j.skills||[])].join(" ").toLowerCase().includes(q));
- for(const j of filtered){const item=document.createElement("li");item.className="list-group-item px-0";link(item,j.url,j.title+" · "+j.employer); if(j.alternate_url){item.append(" · ");link(item,j.alternate_url,"Alternate listing");}const detail=document.createElement("div");detail.className="small text-secondary";detail.textContent=[j.source||"Employer directory",j.location,j.date_label,j.salary,j.review_reason||"Availability and sponsorship unverified",(j.skills||[]).join(", ")].filter(Boolean).join(" · ");item.append(detail);if(j.policy_url)link(item,j.policy_url,"Employer policy");list.append(item);}
+ const filtered=reviewJobs.filter(j=>[j.title,j.employer,j.location,j.source,j.match_tier,...(j.domain_matches||[]),...(j.skills||[])].join(" ").toLowerCase().includes(q));
+ for(const j of filtered){const item=document.createElement("li");item.className="list-group-item px-0";link(item,j.url,j.title+" · "+j.employer); if(j.alternate_url){item.append(" · ");link(item,j.alternate_url,"Alternate listing");}const detail=document.createElement("div");detail.className="small text-secondary";detail.textContent=[j.source||"Employer directory",j.location,j.date_label,j.salary,j.match_tier,j.review_reason||"Availability and sponsorship unverified",(j.domain_matches||[]).join(", "),(j.skills||[]).join(", ")].filter(Boolean).join(" · ");item.append(detail);if(j.policy_url)link(item,j.policy_url,"Employer policy");list.append(item);}
  el("reviewCount").textContent=filtered.length+(q?" / "+reviewJobs.length:"");
 }
 el("reviewSearch").addEventListener("input",renderReview);
@@ -71,7 +71,7 @@ async function load() {
   }
   const checked=new Set(jobs.map(j=>reviewKey(j.url)));
   const unique=new Map();
-  for(const j of coverage.flatMap(source=>source.review||[])){const key=reviewKey(j.url);if(!checked.has(key)&&!unique.has(key))unique.set(key,j);}
+  for(const j of coverage.flatMap(source=>source.review||[])){const key=reviewKey(j.url);if(!checked.has(key)&&(!unique.has(key)||(j.fit_score||0)>(unique.get(key).fit_score||0)))unique.set(key,j);}
   reviewJobs=[...unique.values()].sort((a,b)=>(b.fit_score||0)-(a.fit_score||0));
   el("reviewLeads").hidden=!reviewJobs.length;renderReview();
   showFailedBoards(coverage, d.watchlist || []);
