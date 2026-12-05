@@ -4,44 +4,58 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>US Cap-Exempt Job Finder</title>
 <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
-<style>
-body{background:#f5f7fa;color:#182336} .top{background:#152438;color:white} .stat{background:white;border:1px solid #dfe5ec;border-radius:.75rem;padding:1rem;height:100%} .stat strong{font-size:1.75rem} .panel{background:white;border:1px solid #dfe5ec;border-radius:.75rem;padding:1.25rem} .muted{color:#56667a} .table td{vertical-align:middle} .nav-link{cursor:pointer} .table th{white-space:nowrap} .small-note{font-size:.875rem} a{overflow-wrap:anywhere} [hidden]{display:none!important}
-</style>
-<script src="app.js" defer></script>
+<link href="style.css?v=2" rel="stylesheet">
+<script src="app.js?v=2" defer></script>
 </head>
 <body>
-<header class="top py-4"><div class="container">
-<h1 class="h3 mb-1">US Cap-Exempt Job Finder</h1>
-<p class="mb-0 opacity-75">Vault Platform · RIM · Safety · research technology · enterprise applications</p>
+<header class="top"><div class="shell top-inner">
+<div class="brand"><div class="brand-mark" aria-hidden="true">US</div><div><h1>Cap-Exempt Job Finder</h1><p>United States · Technical careers</p></div></div>
+<div class="header-right"><span class="schedule"><span class="dot"></span> Hourly search</span><a class="header-link" href="https://github.com/hhaitam95/us-cap-exempt-job-finder/actions" target="_blank" rel="noopener noreferrer">Workflow ↗</a></div>
 </div></header>
-<main class="container py-4">
-<div id="status" class="alert alert-secondary" role="status" aria-live="polite">Loading published data…</div>
-<div class="row g-3 mb-4">
-<div class="col-6 col-lg-3"><div class="stat"><div class="muted small">Employer-checked job leads</div><strong id="jobCount">—</strong></div></div>
-<div class="col-6 col-lg-3"><div class="stat"><div class="muted small">Institution candidates</div><strong id="employerCount">—</strong></div></div>
-<div class="col-6 col-lg-3"><div class="stat"><div class="muted small">Matching historical LCAs</div><strong id="lcaCount">—</strong></div></div>
-<div class="col-6 col-lg-3"><div class="stat"><div class="muted small">Last successful import</div><strong id="lastImport" class="fs-6">—</strong></div></div>
+<main class="shell">
+<nav class="view-tabs" aria-label="Dashboard views">
+<button class="view-tab active" id="jobsTab" type="button" aria-pressed="true" aria-controls="jobsPanel">Opportunities</button>
+<button class="view-tab" id="employersTab" type="button" aria-pressed="false" aria-controls="employersPanel">Employers</button>
+<button class="view-tab" id="sourcesTab" type="button" aria-pressed="false" aria-controls="sourcesPanel">Scan details</button>
+</nav>
+<div id="loadError" class="notice warning" role="alert" hidden></div>
+<section id="jobsPanel">
+<div class="page-heading"><div><h2>Job opportunities</h2><p>Find relevant roles and go straight to the listing.</p></div><div id="lastScan" class="muted small">Loading snapshot…</div></div>
+<div class="stats" aria-label="Opportunity summary">
+<div class="stat"><span>Total opportunities</span><strong id="totalCount">—</strong></div>
+<div class="stat"><span>Employer-checked</span><strong id="checkedCount" class="green-text">—</strong></div>
+<div class="stat"><span>Need verification</span><strong id="reviewCount" class="amber-text">—</strong></div>
+<div class="stat"><span>Direct Vault matches</span><strong id="vaultCount" class="purple-text">—</strong></div>
 </div>
-<ul class="nav nav-tabs mb-3" aria-label="Dashboard sections">
-<li class="nav-item"><button id="jobsTab" class="nav-link active" aria-pressed="true" type="button">Job opportunities</button></li>
-<li class="nav-item"><button id="employersTab" class="nav-link" aria-pressed="false" type="button">Employer database</button></li>
-</ul>
-<section id="jobsPanel" class="panel">
-<h2 class="h5">Job opportunities</h2>
-<p class="muted small">Ranked by technical match: direct Vault Platform/RIM/Safety first, then regulatory and safety technology, other Vault applications, research technology and general enterprise support. Sponsorship is assessed separately.</p>
-<div id="jobsEmpty" class="alert alert-light border mb-0">The live vacancy collector has not been connected yet. No job search has run.</div>
-<p id="michiganCoverage" class="small muted" hidden></p>
-<section id="reviewLeads" class="mt-3" hidden><h3 class="h5">Additional discovered opportunities <span id="reviewCount" class="badge text-bg-secondary"></span></h3><p class="small">Published immediately from job indexes and employer directories; application availability, exact employer and sponsorship require verification. These are not confirmed live vacancies.</p><label for="reviewSearch" class="form-label">Search discovered opportunities</label><input id="reviewSearch" type="search" class="form-control mb-2" placeholder="Title, employer, skills or source"><ul id="reviewLinks" class="list-group list-group-flush"></ul></section>
-<section id="failedBoards" class="mt-3" hidden><h3 class="h6">Check these career boards directly</h3><ul id="failedBoardLinks"></ul></section>
-<div id="jobResults" hidden><label for="jobSearch" class="form-label">Search jobs</label><input id="jobSearch" type="search" class="form-control mb-3" placeholder="Job title, employer or location"><div class="table-responsive"><table class="table table-hover"><thead><tr><th>Job</th><th>Employer / location</th><th>Sponsorship</th><th>Posted / checked</th><th>Application</th></tr></thead><tbody id="jobRows"></tbody></table></div></div>
+<div id="scanNotice" class="notice" role="status" hidden><span id="scanMessage"></span><button type="button" id="showScan" class="text-btn">Scan details ↗</button></div>
+<section class="panel">
+<div class="toolbar">
+<div class="search-wrap"><label class="visually-hidden" for="jobSearch">Search opportunities</label><input id="jobSearch" type="search" class="form-control" placeholder="Search title, employer, location or skill"></div>
+<div><label class="visually-hidden" for="fitFilter">Technical match</label><select id="fitFilter" class="form-select"><option value="">All matches</option><option value="direct">Direct Vault</option><option value="regulatory">Regulatory / safety</option><option value="transferable">Other Vault</option><option value="research">Research technology</option><option value="general">General technical</option><option value="unknown">Fit not assessed</option></select></div>
+<div><label class="visually-hidden" for="statusFilter">Vacancy status</label><select id="statusFilter" class="form-select"><option value="">All listings</option><option value="checked">Employer-checked</option><option value="review">Needs verification</option></select></div>
+<div><label class="visually-hidden" for="sponsorFilter">Sponsorship status</label><select id="sponsorFilter" class="form-select"><option value="">All sponsorship</option><option value="policy">Policy link available</option><option value="unknown">No policy link</option></select></div>
+<div><label class="visually-hidden" for="sort">Sort</label><select id="sort" class="form-select"><option value="fit">Best match</option><option value="date">Newest date known</option><option value="checked">Checked first</option><option value="employer">Employer A–Z</option></select></div>
+<button id="reset" type="button" class="text-btn">Reset</button>
+</div>
+<div class="table-meta"><span id="resultCount" aria-live="polite">Loading…</span><span class="muted">Sponsorship is unconfirmed unless explicitly evidenced.</span></div>
+<div class="table-responsive" id="jobTable"><table class="jobs-table"><thead><tr><th scope="col">Position / employer</th><th scope="col">Location</th><th scope="col">Match</th><th scope="col">Sponsorship</th><th scope="col">Date / status</th><th scope="col">Application</th></tr></thead><tbody id="jobRows"></tbody></table></div>
+<div id="empty" class="empty" hidden><strong id="emptyTitle">No matching opportunities</strong><p id="emptyText">Try changing the filters.</p></div>
+<div class="pagination-bar"><span id="jobPage" class="muted small"></span><div><button id="jobPrev" type="button" class="btn btn-sm btn-outline-secondary">Previous</button> <button id="jobNext" type="button" class="btn btn-sm btn-outline-secondary">Next</button></div></div>
 </section>
-<section id="employersPanel" class="panel" hidden>
-<div class="d-flex flex-wrap justify-content-between gap-2"><h2 class="h5">Historical employer candidates</h2><a id="download" href="data/institution_candidates.csv" class="btn btn-sm btn-outline-primary" hidden>Download CSV</a></div>
-<p class="muted small">Certified historical LCAs and institution-name or industry hints are not proof of cap exemption, a current vacancy, or willingness to sponsor.</p>
-<div class="row g-3 mb-3"><div class="col-md-8"><label for="search" class="form-label">Search employers or technical titles</label><input id="search" type="search" class="form-control" placeholder="e.g. university, systems analyst"></div><div class="col-md-4"><label for="state" class="form-label">Employer state</label><select id="state" class="form-select"><option value="">All states</option></select></div></div>
-<div id="aggregateNote" class="alert alert-warning" hidden></div><p id="employerResults" class="small muted" aria-live="polite">No published import yet.</p>
-<div class="table-responsive"><table class="table table-hover"><thead><tr><th>Employer</th><th>State</th><th id="countLabel">Certified technical LCAs</th><th>Example titles</th><th>Cap exemption</th></tr></thead><tbody id="employerRows"></tbody></table></div>
-<div class="d-flex align-items-center gap-2"><button id="prev" class="btn btn-sm btn-outline-secondary" disabled>Previous</button><span id="page" class="small muted"></span><button id="next" class="btn btn-sm btn-outline-secondary" disabled>Next</button></div>
 </section>
-<section class="panel mt-4"><h2 class="h5">Employer watchlist</h2><p class="muted small">Career portals and institutional policies. Not confirmed vacancy sponsorship.</p><div id="watchlist" class="list-group list-group-flush"></div></section><footer class="small muted mt-4">Source: <a href="https://www.dol.gov/agencies/eta/foreign-labor/performance">US Department of Labor disclosure data</a> · <a href="https://github.com/hhaitam95/us-cap-exempt-job-finder/actions">Workflow history</a> · <a href="https://github.com/hhaitam95/us-cap-exempt-job-finder">Repository</a><p class="mt-2">Public research dashboard. No applicant information is collected. Bulk data sources: <a href="https://yubhub.co">Data by YubHub</a> (CC BY 4.0) and <a href="https://himalayas.app">Himalayas</a> (remote jobs).</p></footer>
+<section id="employersPanel" hidden>
+<div class="page-heading"><div><h2>Employer candidates</h2><p>Historical discovery only — not a verified sponsor register.</p></div><a id="download" href="data/institution_candidates.csv" class="btn btn-sm btn-outline-secondary" hidden>Download CSV</a></div>
+<div class="panel">
+<div class="toolbar"><div class="search-wrap"><label class="visually-hidden" for="employerSearch">Search employers</label><input id="employerSearch" class="form-control" type="search" placeholder="Employer or role"></div><div><label class="visually-hidden" for="state">State</label><select class="form-select" id="state"><option value="">All states</option></select></div></div>
+<p id="aggregateNote" class="note" hidden></p><div class="table-meta" id="employerResults"></div>
+<div class="table-responsive"><table class="jobs-table employer-table"><thead><tr><th scope="col">Employer</th><th scope="col">State</th><th scope="col" id="countLabel">Technical LCAs</th><th scope="col">Example title</th><th scope="col">Cap exemption</th></tr></thead><tbody id="employerRows"></tbody></table></div>
+<div class="pagination-bar"><span id="employerPage" class="muted small"></span><div><button id="employerPrev" class="btn btn-sm btn-outline-secondary">Previous</button> <button id="employerNext" class="btn btn-sm btn-outline-secondary">Next</button></div></div>
+</div></section>
+<section id="sourcesPanel" hidden>
+<div class="page-heading"><div><h2>Scan details</h2><p>Coverage and source failures from the latest published snapshot.</p></div><a class="btn btn-sm btn-outline-secondary" href="https://github.com/hhaitam95/us-cap-exempt-job-finder/actions" target="_blank" rel="noopener noreferrer">Workflow history ↗</a></div>
+<div class="panel"><div id="sourceSummary" class="table-meta"></div><div id="sourceRows" class="source-list"></div></div>
+<details class="panel mt-3"><summary>Employer watchlist and immigration policies</summary><div id="watchlist" class="source-list"></div></details>
+<details class="panel mt-3"><summary>Historical import information</summary><p id="historicalStatus" class="note"></p></details>
+</section>
+<footer>Public research tool · No applicant data collected · <a href="https://github.com/hhaitam95/us-cap-exempt-job-finder">Repository</a> · <a href="https://www.dol.gov/agencies/eta/foreign-labor/performance">DOL</a> · <a href="https://yubhub.co">Data by YubHub (CC BY 4.0)</a> · <a href="https://himalayas.app">Himalayas</a></footer>
 </main></body></html>

@@ -72,6 +72,7 @@ jobs:
           IMPORTED_AT: ${{ steps.source.outputs.imported_at }}
         run: |
           node --check site/app.js
+          node site/dashboard.test.js
           python -m py_compile publish_site.py
           python publish_site.py --status "$IMPORT_STATUS" --imported-at "$IMPORTED_AT"
           python -m json.tool site/data/dashboard.json > /dev/null

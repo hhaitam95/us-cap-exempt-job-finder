@@ -1,88 +1,43 @@
 "use strict";
-const el = id => document.getElementById(id);
-let employers = [], jobs = [], reviewJobs = [], page = 0, loaded = false, aggregateMode = false;
-const pageSize = 25;
-const number = v => typeof v === "number" ? v.toLocaleString("en-US") : "—";
-const date = v => v ? String(v).slice(0,10) : "—";
-function cell(row, value) { const td = row.insertCell(); td.textContent = value == null ? "—" : String(value); return td; }
-function link(td, raw, label) { try { const url = new URL(raw); if (url.protocol !== "https:") return; const a = document.createElement("a"); a.href = url.href; a.textContent = label; a.target = "_blank"; a.rel = "noopener noreferrer"; td.append(a); } catch { td.textContent = "Unavailable"; } }
-function showTab(name) { for (const n of ["jobs","employers"]) { el(n+"Panel").hidden = n !== name; el(n+"Tab").classList.toggle("active", n === name); el(n+"Tab").setAttribute("aria-pressed", String(n === name)); } }
-function renderEmployers() {
- const q = el("search").value.trim().toLowerCase(), state = el("state").value;
- const matches = employers.filter(e => (!state || e.employer_state === state) && [e.employer_name,e.example_titles,e.top_job_title,e.institution_hints].join(" ").toLowerCase().includes(q));
- const pages = Math.ceil(matches.length/pageSize);
- page = Math.max(0, Math.min(page, pages-1));
- el("employerRows").replaceChildren();
- for (const e of matches.slice(page*pageSize,(page+1)*pageSize)) { const row = el("employerRows").insertRow(); cell(row,e.employer_name);cell(row,e.employer_state);cell(row,aggregateMode?e.aggregate_lca_count:e.certified_lca_count);cell(row,e.example_titles || e.top_job_title);cell(row,e.cap_exempt_status || "unverified"); }
- el("employerResults").textContent = (loaded || aggregateMode) ? number(matches.length)+" candidate institutions — not verified sponsors" : "No successful historical import is currently published.";
- el("page").textContent = pages ? "Page "+(page+1)+" of "+pages : "";
- el("prev").disabled = page===0;el("next").disabled = page+1>=pages;
-}
-function showFailedBoards(coverage, watchlist) {
- const boards = new Map(watchlist.map(source => [source.name, source.public_base]));
- const list = el("failedBoardLinks");
- list.replaceChildren();
- for (const source of coverage) {
-  if (source.status !== "failed" || !boards.has(source.employer)) continue;
-  const item = document.createElement("li");
-  link(item, boards.get(source.employer), source.employer);
-  list.append(item);
+const el=id=>document.getElementById(id);
+const PAGE_SIZE=25;
+let allJobs=[],employers=[],snapshot={},jobPage=0,employerPage=0,loaded=false;
+const arr=v=>Array.isArray(v)?v:[];
+const number=v=>typeof v==="number"?v.toLocaleString("en-US"):"—";
+function safeUrl(raw){try{const u=new URL(raw);return u.protocol==="https:"&&!u.username&&!u.password?u:null;}catch{return null;}}
+function key(raw){const u=safeUrl(raw);if(!u)return "";if(u.hostname.endsWith(".myworkdayjobs.com")&&u.pathname.includes("/job/"))return u.hostname+"/"+u.pathname.split("/").pop();for(const k of [...u.searchParams.keys()])if(/^utm_/i.test(k)||["source","gh_src","lever-source"].includes(k))u.searchParams.delete(k);u.hash="";return u.origin+u.pathname.replace(/\/$/,"")+u.search;}
+function match(j){const t=String(j.match_tier||"").toLowerCase();if(t.includes("direct vault"))return ["direct","Direct Vault",100];if(t.includes("regulatory"))return ["regulatory","Regulatory / safety",88];if(t.includes("transferable"))return ["transferable","Transferable Vault",78];if(t.includes("adjacent research"))return ["research","Research technology",64];if(t.includes("general technical"))return ["general","General technical",45];return ["unknown","Fit not assessed",0];}
+function mergeJobs(d){const m=new Map();for(const j of arr(d.jobs)){const k=key(j.url);if(k)m.set(k,{...j,kind:"checked"});}for(const s of arr(d.job_sources)){for(const j of arr(s.review)){const k=key(j.url);if(!k)continue;const prev=m.get(k);if(prev?.kind==="checked")continue;const candidate={...j,kind:"review",source:j.source||s.employer};if(!prev||(candidate.fit_score||0)>(prev.fit_score||0))m.set(k,{...prev,...candidate,alternate_url:candidate.alternate_url||prev?.alternate_url});else if(j.alternate_url&&!prev.alternate_url)prev.alternate_url=j.alternate_url;}}return [...m.values()];}
+function dateValue(j){for(const v of [j.posted_at,j.updated_at,j.researched_at,j.checked_at]){if(typeof v==="string"&&/^\d{4}-\d{2}-\d{2}/.test(v)&&Number.isFinite(Date.parse(v)))return Date.parse(v);}return 0;}
+function dateOnly(v){return typeof v==="string"&&/^\d{4}-\d{2}-\d{2}/.test(v)?v.slice(0,10):"";}
+function readableTime(v){const d=new Date(v);return v&&Number.isFinite(+d)?d.toLocaleString(undefined,{month:"short",day:"numeric",hour:"2-digit",minute:"2-digit",timeZoneName:"short"}):"Unknown";}
+function compare(a,b,mode){const fit=(match(b)[2]-match(a)[2])||((b.fit_score||0)-(a.fit_score||0));const checked=Number(b.kind==="checked")-Number(a.kind==="checked");const date=dateValue(b)-dateValue(a);if(mode==="date")return date||fit||checked;if(mode==="checked")return checked||fit||date;if(mode==="employer")return String(a.employer||"").localeCompare(String(b.employer||""))||fit;return fit||checked||date;}
+function node(tag,cls,text){const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=String(text);return e;}
+function addLink(parent,raw,label,cls=""){const u=safeUrl(raw);if(!u)return null;const a=node("a",cls,label);a.href=u.href;a.target="_blank";a.rel="noopener noreferrer";parent.append(a);return a;}
+function td(row,label){const c=row.insertCell();c.dataset.label=label;return c;}
+function pill(parent,cls,text){parent.append(node("span","tag "+cls,text));}
+function sub(parent,text){if(text)parent.append(node("span","sub",text));}
+function showTab(name){for(const n of ["jobs","employers","sources"]){el(n+"Panel").hidden=n!==name;el(n+"Tab").classList.toggle("active",n===name);el(n+"Tab").setAttribute("aria-pressed",String(n===name));}}
+function renderJobs(){const q=el("jobSearch").value.trim().toLowerCase(),fit=el("fitFilter").value,status=el("statusFilter").value,sponsor=el("sponsorFilter").value;
+ const matches=allJobs.filter(j=>{const fields=[j.title,j.employer,j.location,j.match_tier,...arr(j.domain_matches),...arr(j.skills),j.source].join(" ").toLowerCase();return (!q||q.split(/\s+/).every(t=>fields.includes(t)))&&(!fit||match(j)[0]===fit)&&(!status||j.kind===status)&&(!sponsor||(sponsor==="policy")===Boolean(safeUrl(j.policy_url)));}).sort((a,b)=>compare(a,b,el("sort").value));
+ const pages=Math.ceil(matches.length/PAGE_SIZE);jobPage=Math.max(0,Math.min(jobPage,pages-1));const rows=el("jobRows");rows.replaceChildren();
+ for(const j of matches.slice(jobPage*PAGE_SIZE,(jobPage+1)*PAGE_SIZE)){
+  const row=rows.insertRow();const title=td(row,"Position / employer");title.append(node("span","job-title",j.title||"Untitled position"));sub(title,j.employer||"Employer not provided");
+  const loc=td(row,"Location");loc.textContent=j.location||"Not provided";sub(loc,j.salary);
+  const fitCell=td(row,"Match");const [cls,label]=match(j);pill(fitCell,cls,label);const tags=[...new Set([...arr(j.domain_matches),...arr(j.skills)])].filter(v=>typeof v==="string");if(tags.length){const tagRow=node("div","skill-row");for(const s of tags.slice(0,3))tagRow.append(node("span","skill",s));if(tags.length>3)tagRow.append(node("span","skill","+"+(tags.length-3)));fitCell.append(tagRow);}
+  const visa=td(row,"Sponsorship");pill(visa,"review","Unconfirmed");sub(visa,safeUrl(j.policy_url)?"Policy available":"Policy not linked");if(safeUrl(j.policy_url))addLink(visa,j.policy_url,"View policy","small");
+  const when=td(row,"Date / status");pill(when,j.kind,j.kind==="checked"?"Employer-checked":"Needs verification");if(j.posted_at)sub(when,"Posted "+j.posted_at);else if(j.updated_at)sub(when,"Updated "+(dateOnly(j.updated_at)||j.updated_at));else if(j.date_label)sub(when,j.date_label);else sub(when,"Posting date unknown");if(j.closing_date)sub(when,"Closes "+j.closing_date);if(j.checked_at)sub(when,"Checked "+readableTime(j.checked_at));
+  const apply=td(row,"Application");addLink(apply,j.url,j.kind==="checked"?"View & apply ↗":"Check listing ↗","application"+(j.kind==="review"?" secondary":""));
+  const details=node("details","job-details");details.append(node("summary","","Details"));for(const value of [j.source?"Source: "+j.source:"",j.sponsorship_status,j.review_reason,j.policy_note,j.cap_basis,tags.length?"Skills: "+tags.join(", "):"",j.researched_at?"Researched "+j.researched_at:""]){if(value)details.append(node("p","",value));}addLink(details,j.cap_source,"Cap exemption evidence");addLink(details,j.alternate_url,"Alternate listing");apply.append(details);
  }
- el("failedBoards").hidden = !list.childElementCount;
+ el("resultCount").textContent=number(matches.length)+" of "+number(allJobs.length)+" opportunities";el("jobTable").hidden=!matches.length;el("empty").hidden=!!matches.length;el("emptyTitle").textContent=allJobs.length?"No matching opportunities":"No opportunities in this snapshot";el("emptyText").textContent=allJobs.length?"Try changing the filters.":"Check scan details for source coverage and failures.";
+ el("jobPage").textContent=pages?"Page "+(jobPage+1)+" of "+pages:"";el("jobPrev").disabled=jobPage===0;el("jobNext").disabled=jobPage+1>=pages;
 }
-function renderJobs() {
- const q=el("jobSearch").value.trim().toLowerCase();
- el("jobRows").replaceChildren();
- for(const j of jobs.filter(j=>[j.title,j.employer,j.location].join(" ").toLowerCase().includes(q))) { const row=el("jobRows").insertRow();cell(row,j.title);cell(row,[j.employer,j.location].filter(Boolean).join(" · "));const sponsor=cell(row,j.sponsorship_status || "unconfirmed"); if(j.policy_url){sponsor.append(document.createElement("br"));link(sponsor,j.policy_url,"Employer policy");if(j.policy_note){sponsor.append(document.createElement("br"));const n=document.createElement("small");n.textContent=j.policy_note; sponsor.append(n);}if(j.cap_basis){sponsor.append(document.createElement("br"));const n=document.createElement("small");n.textContent=j.cap_basis;sponsor.append(n);}if(j.cap_source){sponsor.append(document.createElement("br"));link(sponsor,j.cap_source,"Cap basis evidence");}} if(j.skills?.length){row.cells[0].append(document.createElement("br"));const note=document.createElement("small");note.textContent=[j.match_tier,j.skills.join(" · ")].filter(Boolean).join(" — ");row.cells[0].append(note);}cell(row,[j.posted_at || (j.updated_at?"Updated "+date(j.updated_at):"Posted date unknown"),"Checked "+date(j.checked_at),j.closing_date?"Closes "+j.closing_date:""].filter(Boolean).join(" / "));link(cell(row,""),j.url,"Official listing"); }
+function renderEmployers(){const q=el("employerSearch").value.trim().toLowerCase(),state=el("state").value;const matches=employers.filter(e=>(!state||e.employer_state===state)&&[e.employer_name,e.example_titles,e.top_job_title,e.institution_hints].join(" ").toLowerCase().includes(q));const pages=Math.ceil(matches.length/PAGE_SIZE);employerPage=Math.max(0,Math.min(employerPage,pages-1));el("employerRows").replaceChildren();for(const e of matches.slice(employerPage*PAGE_SIZE,(employerPage+1)*PAGE_SIZE)){const row=el("employerRows").insertRow();for(const v of [e.employer_name,e.employer_state,e.certified_lca_count??e.aggregate_lca_count,e.example_titles||e.top_job_title,e.cap_exempt_status||"Unverified"])row.insertCell().textContent=v??"—";}el("employerResults").textContent=number(matches.length)+" historical candidates";el("employerPage").textContent=pages?"Page "+(employerPage+1)+" of "+pages:"";el("employerPrev").disabled=employerPage===0;el("employerNext").disabled=employerPage+1>=pages;}
+function renderSources(d){const watch=arr(d.watchlist);const lookup=new Map(watch.map(s=>[s.name,s]));const reports=arr(d.job_sources);const automated=reports.filter(s=>s.status!=="manual");const ok=automated.filter(s=>s.status==="success").length,partial=automated.filter(s=>s.status==="partial").length,failed=automated.filter(s=>s.status==="failed").length;el("sourceSummary").textContent=ok+" successful · "+partial+" partial · "+failed+" failed · "+automated.length+" automated sources";el("sourceRows").replaceChildren();for(const s of reports){const item=node("div","source-item"),left=node("div");left.append(node("strong","",s.employer||"Source"));const counts=[typeof s.unique_postings==="number"?s.unique_postings+" postings":"",typeof s.matches==="number"?s.matches+" checked matches":"",arr(s.review).length?arr(s.review).length+" review leads":""].filter(Boolean);sub(left,counts.join(" · "));sub(left,s.error);const board=lookup.get(s.employer);if(board)addLink(left,board.public_base,"Career website ↗");item.append(left);pill(item,["success","partial","failed"].includes(s.status)?s.status:"unknown",s.status||"unknown");el("sourceRows").append(item);}el("watchlist").replaceChildren();for(const s of watch){const item=node("div","source-item"),left=node("div");left.append(node("strong","",s.name));sub(left,[s.policy_note,s.cap_basis].filter(Boolean).join(" · "));addLink(left,s.public_base,"Careers");addLink(left,s.policy,"Immigration policy");addLink(left,s.cap_source,"Cap evidence");item.append(left);el("watchlist").append(item);}
+ el("historicalStatus").textContent="Historical import: "+(d.latest_import_status||"Not run")+" · Last official import: "+(dateOnly(d.import_at)||"Unavailable")+". Historical data is not sponsorship confirmation.";
+ const notice=el("scanNotice");notice.hidden=false;const age=Date.now()-Date.parse(d.jobs_checked_at||"");const stale=Number.isFinite(age)&&age>3*3600000;notice.classList.toggle("warning",!automated.length||failed>0||partial>0||stale);el("scanMessage").textContent=automated.length?(ok+"/"+automated.length+" sources successful"+(partial||failed?" · "+(partial+failed)+" partial or unavailable":"")+(stale?" · Snapshot more than 3 hours old":"")):"No automated scan available yet.";
 }
-el("jobsTab").addEventListener("click",()=>showTab("jobs"));
-el("employersTab").addEventListener("click",()=>showTab("employers"));
-for(const id of ["search","state"]) el(id).addEventListener("input",()=>{page=0;renderEmployers();});
-el("prev").addEventListener("click",()=>{page--;renderEmployers();});
-el("next").addEventListener("click",()=>{page++;renderEmployers();});
-el("jobSearch").addEventListener("input",renderJobs);
-function reviewKey(raw) {
- try { const u=new URL(raw); if(u.hostname.endsWith(".myworkdayjobs.com") && u.pathname.includes("/job/")) return u.hostname+"/"+u.pathname.split("/").pop();for(const k of [...u.searchParams.keys()])if(k.startsWith("utm_")||["source","gh_src","lever-source"].includes(k))u.searchParams.delete(k);u.hash="";return u.href; }catch{return raw;}
-}
-function renderReview() {
- const q=el("reviewSearch").value.trim().toLowerCase(), list=el("reviewLinks");
- list.replaceChildren();
- const filtered=reviewJobs.filter(j=>[j.title,j.employer,j.location,j.source,j.match_tier,...(j.domain_matches||[]),...(j.skills||[])].join(" ").toLowerCase().includes(q));
- for(const j of filtered){const item=document.createElement("li");item.className="list-group-item px-0";link(item,j.url,j.title+" · "+j.employer); if(j.alternate_url){item.append(" · ");link(item,j.alternate_url,"Alternate listing");}const detail=document.createElement("div");detail.className="small text-secondary";detail.textContent=[j.source||"Employer directory",j.location,j.date_label,j.salary,j.match_tier,j.review_reason||"Availability and sponsorship unverified",(j.domain_matches||[]).join(", "),(j.skills||[]).join(", ")].filter(Boolean).join(" · ");item.append(detail);if(j.policy_url)link(item,j.policy_url,"Employer policy");list.append(item);}
- el("reviewCount").textContent=filtered.length+(q?" / "+reviewJobs.length:"");
-}
-el("reviewSearch").addEventListener("input",renderReview);
-
-async function load() {
- try {
-  const res=await fetch("data/dashboard.json",{cache:"no-cache"});if(!res.ok) throw Error("HTTP "+res.status);
-  const d=await res.json(); employers=d.employers || [];jobs=d.jobs || [];loaded=d.import_available===true;
-  aggregateMode=!loaded && Boolean(d.aggregate?.candidates?.length); if(aggregateMode){employers=d.aggregate.candidates;el("aggregateNote").hidden=false;el("aggregateNote").textContent=d.aggregate.warning+" Coverage: "+d.aggregate.coverage+".";el("countLabel").textContent="All certified LCAs (aggregate)";link(el("aggregateNote"),d.aggregate.source," Dataset source");}
-  el("employerCount").textContent=(loaded || aggregateMode)?number(employers.length):"—";
-  for(const s of d.watchlist || []){const div=document.createElement("div");div.className="list-group-item";const name=document.createElement("strong");name.textContent=s.name;div.append(name,document.createElement("br"));const note=document.createElement("small");note.textContent=s.policy_note+" · "+s.cap_basis+" · "+(s.kind==="watch"?"Manual watchlist":"Automated pilot");div.append(note,document.createElement("br"));link(div,s.public_base,"Careers");if(s.policy){div.append(" · ");link(div,s.policy,"Immigration policy");}if(s.cap_source){div.append(" · ");link(div,s.cap_source,"Cap-exemption evidence");}el("watchlist").append(div);}
-  el("lcaCount").textContent=number(d.summary?.matching_certified_lcas);
-  el("lastImport").textContent=date(d.import_at);
-  const coverage=d.job_sources || []; const ok=coverage.filter(x=>x.status==="success").length; el("jobCount").textContent=(ok || jobs.length)?number(jobs.length):"—";
-  const michigan = coverage.find(source => source.employer === "University of Michigan");
-  if (michigan?.unique_postings != null) {
-   const summary = el("michiganCoverage");
-   summary.hidden = false;
-   summary.textContent = "U-M Careers: " + michigan.unique_postings + " postings found, " + michigan.descriptions_checked + " matching titles checked, " + (michigan.matches ?? "unknown") + " leads.";
-  }
-  const checked=new Set(jobs.map(j=>reviewKey(j.url)));
-  const unique=new Map();
-  for(const j of coverage.flatMap(source=>source.review||[])){const key=reviewKey(j.url);if(!checked.has(key)&&(!unique.has(key)||(j.fit_score||0)>(unique.get(key).fit_score||0)))unique.set(key,j);}
-  reviewJobs=[...unique.values()].sort((a,b)=>(b.fit_score||0)-(a.fit_score||0));
-  el("reviewLeads").hidden=!reviewJobs.length;renderReview();
-  showFailedBoards(coverage, d.watchlist || []);
-  el("jobsEmpty").hidden=d.jobs_connected && jobs.length>0;
-  if(d.jobs_connected && !jobs.length) el("jobsEmpty").textContent=ok?"No matching leads in the successfully scanned sources.":"Vacancy collection failed for every source; no conclusions can be drawn.";
-  el("jobResults").hidden=!d.jobs_connected || !jobs.length;
-  el("download").hidden=!loaded;
-  const state=el("state");for(const v of [...new Set(employers.map(e=>e.employer_state).filter(Boolean))].sort()){const o=document.createElement("option");o.value=v;o.textContent=v;state.append(o);}
-  const status=el("status");status.className="alert "+(loaded && d.latest_import_status==="success"?"alert-info":"alert-warning");
-  status.textContent=(loaded?"Historical snapshot available. ":"No successful historical import available. ")+"Latest completed import: "+(d.latest_import_status || "not run")+". Published "+date(d.published_at)+". "+(!d.jobs_connected?"Live vacancy collection is not connected yet.":"");
-  if(d.jobs_connected){status.textContent+=" Jobs checked "+date(d.jobs_checked_at)+"; sources succeeded "+ok+"/"+coverage.length+". "+coverage.filter(x=>x.status!=="success").map(x=>x.employer+": "+x.status).join("; "); if(ok<coverage.length)status.className="alert alert-warning";} renderEmployers();renderJobs();
- } catch(e) { el("status").className="alert alert-danger";el("status").textContent="Unable to load published data. Check GitHub Actions for deployment status.";renderEmployers(); }
-}
-load();
+async function load(){try{const res=await fetch("data/dashboard.json",{cache:"no-cache"});if(!res.ok)throw Error("HTTP "+res.status);snapshot=await res.json();loaded=true;allJobs=mergeJobs(snapshot);const checked=allJobs.filter(j=>j.kind==="checked").length;el("totalCount").textContent=number(allJobs.length);el("checkedCount").textContent=number(checked);el("reviewCount").textContent=number(allJobs.length-checked);el("vaultCount").textContent=number(allJobs.filter(j=>match(j)[0]==="direct").length);el("lastScan").textContent="Last scan: "+readableTime(snapshot.jobs_checked_at);employers=arr(snapshot.employers);if(!snapshot.import_available&&arr(snapshot.aggregate?.candidates).length){employers=snapshot.aggregate.candidates;el("aggregateNote").hidden=false;el("aggregateNote").textContent=snapshot.aggregate.warning||"Third-party aggregate discovery only.";el("countLabel").textContent="Aggregate LCAs";addLink(el("aggregateNote"),snapshot.aggregate.source," Source");}el("download").hidden=!snapshot.import_available;for(const state of [...new Set(employers.map(e=>e.employer_state).filter(Boolean))].sort()){const o=node("option","",state);o.value=state;el("state").append(o);}renderSources(snapshot);renderEmployers();renderJobs();}catch(e){el("loadError").hidden=false;el("loadError").textContent="Unable to load the latest snapshot. Check Scan details or refresh the page.";el("resultCount").textContent="Data unavailable";el("lastScan").textContent="Scan unavailable";}}
+if(typeof module!=="undefined"&&module.exports)module.exports={mergeJobs,match,key,compare,safeUrl,dateValue};
+if(typeof document!=="undefined"){for(const n of ["jobs","employers","sources"])el(n+"Tab").addEventListener("click",()=>showTab(n));el("showScan").addEventListener("click",()=>showTab("sources"));for(const id of ["jobSearch","fitFilter","statusFilter","sponsorFilter","sort"])el(id).addEventListener("input",()=>{jobPage=0;renderJobs();});el("reset").addEventListener("click",()=>{for(const id of ["jobSearch","fitFilter","statusFilter","sponsorFilter"])el(id).value="";el("sort").value="fit";jobPage=0;renderJobs();});el("jobPrev").addEventListener("click",()=>{jobPage--;renderJobs();});el("jobNext").addEventListener("click",()=>{jobPage++;renderJobs();});for(const id of ["employerSearch","state"])el(id).addEventListener("input",()=>{employerPage=0;renderEmployers();});el("employerPrev").addEventListener("click",()=>{employerPage--;renderEmployers();});el("employerNext").addEventListener("click",()=>{employerPage++;renderEmployers();});load();}
