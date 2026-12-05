@@ -98,3 +98,28 @@ class BulkDiscoveryTest(unittest.TestCase):
                 metrics = {}
                 self.assertEqual(scan_workday(session, source, metrics), [])
                 self.assertEqual(bool(metrics.get("review")), status == 429)
+
+
+class NationwideDiscoveryTests(unittest.TestCase):
+    def test_exact_employer_and_hint_are_not_confirmed(self):
+        from collect_jobs import bulk_review
+        known={"example hospital":{"policy":"https://example.org/policy"}}
+        row=bulk_review("Application Support Analyst","Example Hospital","https://example.org/job","SQL, API troubleshooting","index",known)
+        self.assertIn("unconfirmed",row["review_reason"])
+        self.assertIn("SQL",row["skills"])
+        self.assertIsNone(bulk_review("Systems Analyst","Ordinary Company","https://example.org/job","SQL","index",{}))
+        self.assertIsNone(bulk_review("Systems Analyst","Example Hospital","https://example.org/job","SQL. Visa sponsorship is not available.","index",known))
+    def test_yubhub_envelope_and_fields(self):
+        from collect_jobs import parse_yubhub,yubhub_fields
+        j={"title":"Systems Analyst","company":{"name":"Example University"},"sourceUrl":"https://example.org/job","description":"SQL"}
+        self.assertEqual(yubhub_fields(parse_yubhub({"results":[j]})[0]),("Systems Analyst","Example University","https://example.org/job","SQL"))
+        with self.assertRaises(ValueError):
+            parse_yubhub({"error":"blocked"})
+    def test_joint_levels_and_staff_refusal(self):
+        from collect_jobs import relevant_title,NO_SPONSOR
+        self.assertTrue(relevant_title("Clinical Systems Analyst (Associate/Mid/ Senior)"))
+        self.assertTrue(relevant_title("Applications and Data Analyst"))
+        self.assertTrue(NO_SPONSOR.search("Sonoma State University is not a sponsoring agency for staff positions (i.e. H-1B visas)."))
+    def test_workday_requisition_dedup(self):
+        from collect_jobs import normalized_url
+        self.assertEqual(normalized_url("https://x.wd1.myworkdayjobs.com/a/job/City/Systems-Analyst_JR1?utm_source=x"),normalized_url("https://x.wd1.myworkdayjobs.com/a/job/Systems-Analyst_JR1"))

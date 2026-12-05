@@ -24,7 +24,7 @@
     "kind": "workday",
     "cap_basis": "Higher education; confirm actual hiring entity",
     "known_paths": {
-      "/job/Systems-Analyst---GHX_REQ-0000138395-1": "Systems Analyst \u2013 GHX"
+      "/job/Systems-Analyst---GHX_REQ-0000138395-1": "Systems Analyst – GHX"
     }
   },
   {
@@ -38,7 +38,10 @@
     "kind": "workday",
     "cap_basis": "Higher education; confirm actual hiring entity",
     "known_paths": {
-      "/job/Systems-Analyst_JR129344-1": "Systems Analyst \u2013 Financial Aid Technology"
+      "/job/Systems-Analyst_JR129344-1": "Systems Analyst – Financial Aid Technology"
+    },
+    "review_alternates": {
+      "Systems-Analyst_JR129344-1": "https://www.indeed.com/viewjob?jk=387db736555c3536"
     }
   },
   {
@@ -164,5 +167,37 @@
     "policy_note": "Confirm the hiring entity and staff sponsorship directly.",
     "cap_basis": "Academic health system; vacancy sponsorship unverified.",
     "known_url": "https://careers.pennmedicine.org/jobs/18150670-clinical-systems-analyst-associate-slash-mid-slash-senior"
+  },
+  {
+    "name": "YubHub nationwide job index",
+    "kind": "yubhub",
+    "public_base": "https://yubhub.co/api/",
+    "policy": "",
+    "policy_note": "Bulk discovery, not employer verification. Data by YubHub (https://yubhub.co), CC BY 4.0.",
+    "cap_basis": "Match exact employer names or institutional hints; exemption unverified"
+  },
+  {
+    "name": "Himalayas US remote job index",
+    "kind": "himalayas",
+    "public_base": "https://himalayas.app/jobs/countries/united-states",
+    "policy": "",
+    "policy_note": "US-eligible remote jobs only; relocation and visa eligibility not established. Data from Himalayas.",
+    "cap_basis": "Match employer candidates; exemption unverified"
+  },
+  {
+    "name": "California State University system",
+    "kind": "csu_directory",
+    "public_base": "https://jobs.calpoly.edu/cw/en-us/Search/?category=information+systems+%26+technology&search-keyword=",
+    "policy": "",
+    "policy_note": "Campus staff policies vary; some explicitly do not sponsor H-1B.",
+    "cap_basis": "Systemwide university directory; confirm actual petitioning entity"
+  },
+  {
+    "name": "University of Kansas",
+    "kind": "ku",
+    "public_base": "https://employment.ku.edu/jobs/staff",
+    "policy": "https://humanresources.ku.edu/international-employment",
+    "policy_note": "Sponsorship requires position to require a specialized bachelor's degree; alternative minimum qualifications can be problematic. https://services.ku.edu/TDClient/818/Portal/KB/PrintArticle?ID=21041",
+    "cap_basis": "Higher education; confirm actual petitioning entity"
   }
 ]

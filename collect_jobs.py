@@ -6,14 +6,14 @@ import re
 import time
 from datetime import datetime, timezone
 from pathlib import Path
-from urllib.parse import urlsplit, urljoin
+from urllib.parse import urlsplit, urljoin, urlunsplit, parse_qsl, urlencode
 from zoneinfo import ZoneInfo
 from html import unescape
 from email.utils import parsedate_to_datetime
 
 import requests
 from bs4 import BeautifulSoup
-from discover_employers import TARGET
+from discover_employers import TARGET, ORG
 
 EXCLUDE = re.compile(r"\b(?:director|manager|principal|senior|lead|architect|intern|student|faculty|professor|help\s?desk)\b", re.I)
 NO_SPONSOR = re.compile(r"(?:\bno (?:visa |immigration |h-?1b )?sponsorship\b|(?:not|unable to|cannot|will not|does not|do not)\s+(?:be\s+)?(?:provide|offer|consider|support|sponsor|eligible for|available for)\b.{0,80}\b(?:visa|sponsorship|h-?1b)\b|\b(?:visa|immigration|h-?1b)\s+sponsorship\b.{0,60}\b(?:not available|not offered|not provided|not supported|not eligible)\b|\b(?:without|without requiring)\s+(?:visa |immigration |employer )?sponsorship\b|\b(?:must|required to) (?:be|have)\b.{0,60}\b(?:u\.?s\.? citizen|security clearance|unrestricted work authorization)\b)", re.I)
@@ -22,10 +22,12 @@ SKILLS = {"Veeva/Vault":r"\b(?:veeva|sitevault|vault cdms)\b","API/integrations"
 QUERIES=("systems analyst","system analyst","application analyst","application support","technical support","integration analyst","research computing","research informatics","identity management","Veeva","systems administrator","application specialist","developer support")
 def now():
     return datetime.now(timezone.utc).isoformat()
+EXTRA_TITLE = re.compile(r"\b(?:applications?\s+(?:and\s+data\s+)?(?:systems?\s+)?(?:analyst|administrator|specialist)|enterprise applications?\s+(?:developer\s+&\s+analyst|administrator)|technical services analyst|IT systems? specialist|clinical applications? specialist|research applications? analyst|systems? integration analyst)\b",re.I)
+NO_SPONSOR = re.compile(NO_SPONSOR.pattern + r"|\bnot a sponsoring agency\b|\b(?:does not|will not|cannot|unable to)\s+(?:provide\s+)?(?:employment-based visa|visa|H-?1B)\s+sponsorship\b|\b(?:applicants?|candidates?)\s+should not expect\b.{0,80}\b(?:visa|sponsorship)\b|\b(?:must|required to)\s+(?:currently\s+)?(?:be\s+)?(?:authorized|authorised)\s+to work\b.{0,100}\bwithout\b.{0,30}\bsponsorship\b",re.I)
 def relevant_title(title):
-    # A joint intermediate/senior opening explicitly accepts the lower level.
-    level = re.sub(r"\bintermediate\s*/\s*senior\b", "intermediate", title, flags=re.I)
-    return bool(TARGET.search(title) and not EXCLUDE.search(level))
+    # Multi-level vacancies are relevant when a lower level is explicitly offered.
+    level = re.sub(r"\b(?:associate|junior|mid(?:-level)?|intermediate)\s*/\s*(?:(?:mid(?:-level)?|intermediate)\s*/\s*)?senior\b", "associate", title, flags=re.I)
+    return bool((TARGET.search(title) or EXTRA_TITLE.search(title)) and not EXCLUDE.search(level))
 
 def classify(title, description):
     if re.search(r"\bclassified systems? administrator\b", title, re.I):
@@ -90,7 +92,7 @@ def scan_workday(session, s, metrics):
     rate_limited = False
     for slug, path in candidates.items():
         label = s.get("known_paths", {}).get(path) or " ".join(slug.rsplit("_", 1)[0].replace("-", " ").split())
-        candidate = {"title": label, "employer": s["name"], "url": s["public_base"] + path}
+        candidate = {"title": label, "employer": s["name"], "url": s["public_base"] + path, "source": "Employer requisition", "review_reason": "Official vacancy details not verified", "alternate_url": s.get("review_alternates", {}).get(slug,"") }
         if rate_limited:
             review.append(candidate)
             continue
@@ -339,8 +341,297 @@ def scan_penn_medicine(session, source, metrics):
         metrics["review"] = []
     return []
 
+
+# Bulk discovery is independent of employer-site access. Results stay in the review
+# queue until official vacancy and sponsorship information can be verified.
+BULK_QUERIES=("systems analyst","application analyst","applications analyst",
+              "application support","technical support engineer","integration analyst",
+              "research informatics","research systems","Veeva","systems administrator",
+              "identity management","product support engineer")
+INSTITUTION_HINT = re.compile(r"\b(?:university|universities|college|hospital|health(?:care)?|medical|clinic|foundation|institute|research|laborator(?:y|ies)|nonprofit|non-profit|museum|school)\b",re.I)
+CLOSED = re.compile(r"\b(?:no longer accepting applications|position has been filled|job is no longer available|posting has closed|applications are closed)\b",re.I)
+def employer_key(name):
+    return " ".join(re.findall(r"[a-z0-9]+", str(name).casefold()))
+def employer_index():
+    registry={}
+    for s in json.loads(Path("sources.json").read_text()):
+        if s.get("kind") not in {"yubhub","himalayas","csu_directory","uc_directory"}:
+            registry[employer_key(s["name"])]=s
+    # The third-party aggregate snapshot is discovery evidence only.
+    for filename in ("aggregate_candidates.json","institution_candidates.csv"):
+        path=Path("historical-context")/filename
+        if not path.is_file():
+            continue
+        if path.suffix==".json":
+            rows=json.loads(path.read_text()).get("candidates",[])
+        else:
+            import csv
+            with path.open(encoding="utf-8",newline="") as stream:
+                rows=list(csv.DictReader(stream))
+        for row in rows:
+            key=employer_key(row.get("employer_name",""))
+            if key:
+                registry.setdefault(key,{"name":row["employer_name"],"aggregate_hint":True})
+    return registry
+
+def safe_url(url):
+    if not isinstance(url,str):
+        return ""
+    p=urlsplit(url)
+    return url if p.scheme=="https" and p.hostname and not p.username and not p.password else ""
+
+def normalized_url(url):
+    p=urlsplit(url)
+    query=urlencode([(k,v) for k,v in parse_qsl(p.query) if not k.lower().startswith("utm_") and k.lower() not in ("source","gh_src","lever-source")])
+    if p.hostname and p.hostname.endswith(".myworkdayjobs.com") and "/job/" in p.path:
+        return p.hostname+"/"+p.path.rsplit("/",1)[-1]
+    return urlunsplit((p.scheme,p.netloc,p.path.rstrip("/"),query,""))
+
+def bulk_review(title, company, url, description, source, registry, date_label="", location="", salary=""):
+    if not relevant_title(title) or not safe_url(url) or NO_SPONSOR.search(description) or CLOSED.search(description):
+        return None
+    if re.search(r"\b(?:active|current|required)\s+(?:secret|top secret|TS/SCI)\s+clearance\b", description,re.I):
+        return None
+    known=registry.get(employer_key(company))
+    if not known and not INSTITUTION_HINT.search(company):
+        return None
+    skills=[name for name,pattern in SKILLS.items() if re.search(pattern,description,re.I)]
+    if known and not known.get("aggregate_hint"):
+        evidence="Exact configured employer name — see employer policy; role sponsorship unconfirmed"
+    elif known:
+        evidence="Exact historical candidate name — cap exemption and staff sponsorship unverified"
+    else:
+        evidence="Institution-name hint only — verify nonprofit/research status and sponsorship"
+    return {"title":title,"employer":company,"url":url,"source":source,
+            "review_reason":evidence,"policy_url":(known or {}).get("policy",""),
+            "skills":skills,"location":location,"date_label":date_label,"salary":salary,
+            "fit_score":len(skills)+3*("Veeva/Vault" in skills)+(2 if known else 0)}
+
+def parse_yubhub(data):
+    # The public API reference documents search and pagination but its live response
+    # must be checked in Actions. Accept explicit list envelopes, not arbitrary objects.
+    if not isinstance(data,dict):
+        raise ValueError("Unexpected YubHub search envelope")
+    for key in ("jobs","results","items","data"):
+        value=data.get(key)
+        if isinstance(value,list):
+            return value
+        if isinstance(value,dict):
+            for nested in ("jobs","results","items"):
+                if isinstance(value.get(nested),list):
+                    return value[nested]
+    raise ValueError("Unexpected YubHub search schema: "+",".join(data.keys())[:200])
+
+def scalar(obj,*keys):
+    for k in keys:
+        v=obj.get(k)
+        if isinstance(v,str) and v.strip():
+            return v.strip()
+    return ""
+
+def yubhub_fields(j):
+    company=scalar(j,"companyName","company_name","employerName","employer_name","company","employer","organization")
+    if not company:
+        for key in ("company","employer","hiringOrganization","organization"):
+            if isinstance(j.get(key),dict):
+                company=scalar(j[key],"name","title","companyName")
+                if company:
+                    break
+    title=scalar(j,"title","jobTitle","job_title","name")
+    url=scalar(j,"sourceUrl","source_url","originalUrl","original_url","applyUrl","apply_url","applicationUrl","application_url","applicationLink","url","link")
+    desc=scalar(j,"description","jobDescription","job_description","excerpt","summary")
+    return title,company,url,desc
+
+def scan_bulk_index(session,source,metrics):
+    is_yub=source["kind"]=="yubhub"
+    registry=employer_index()
+    review={}
+    seen=set()
+    metrics.update(queries_completed=0,pages_fetched=0,unique_postings=0,title_matches=0,employer_matches=0,review=[],truncated_queries=[])
+    errors=[]
+    for q in BULK_QUERIES:
+        completed=False
+        for page in range(1,5):
+            try:
+                if is_yub:
+                    # 30 requests/minute documented limit: no more than one every 2.2 seconds.
+                    if metrics["pages_fetched"]:
+                        time.sleep(2.2)
+                    data=json_request(session,"GET","https://api.yubhub.co/search",params={"q":q,"country":"US","page":page,"perPage":50})
+                    postings=parse_yubhub(data)
+                else:
+                    if metrics["pages_fetched"]:
+                        time.sleep(1)
+                    data=json_request(session,"GET","https://himalayas.app/jobs/api/search",params={"q":q,"country":"US","exclude_worldwide":"true","sort":"recent","employment_type":"Full Time","page":page})
+                    postings=data.get("jobs")
+                    if not isinstance(postings,list):
+                        raise ValueError("Unexpected Himalayas jobs schema")
+                metrics["pages_fetched"]+=1
+                valid=0
+                for j in postings:
+                    if not isinstance(j,dict):
+                        continue
+                    if is_yub:
+                        title,company,url,desc=yubhub_fields(j)
+                        label=scalar(j,"firstSeen","first_seen","firstSeenAt","first_seen_at")
+                        label="Provider first seen "+label[:10] if label else ""
+                        location=scalar(j,"location","city","locationText")
+                        salary=""
+                    else:
+                        title,company,url,desc=(scalar(j,"title"),scalar(j,"companyName"),scalar(j,"applicationLink"),scalar(j,"description","excerpt"))
+                        if isinstance(j.get("expiryDate"),(int,float)) and j["expiryDate"]<=time.time():
+                            continue
+                        label="Provider updated "+datetime.fromtimestamp(j["pubDate"],timezone.utc).date().isoformat() if isinstance(j.get("pubDate"),(int,float)) else ""
+                        location="Remote — US eligibility filter; relocation unconfirmed"
+                        salary=(f"{j.get('currency') or ''} {j['minSalary']:,}–{j['maxSalary']:,} / {j.get('salaryPeriod') or 'annual'}" if isinstance(j.get("minSalary"),(int,float)) and isinstance(j.get("maxSalary"),(int,float)) else "")
+                    if not title or not company or not safe_url(url):
+                        continue
+                    valid+=1
+                    key=normalized_url(url)
+                    if key in seen:
+                        continue
+                    seen.add(key)
+                    if relevant_title(title):
+                        metrics["title_matches"]+=1
+                    desc=BeautifulSoup(unescape(desc),"html.parser").get_text(" ",strip=True)
+                    item=bulk_review(title,company,url,desc, "YubHub (CC BY 4.0)" if is_yub else "Himalayas (remote jobs)",registry,label,location,salary)
+                    if item:
+                        review[key]=item
+                if postings and not valid:
+                    raise ValueError("Nonempty index page has no recognizable job fields; keys: "+",".join(postings[0].keys())[:200] if isinstance(postings[0],dict) else "Invalid job objects")
+                metrics["unique_postings"]=len(seen)
+                metrics["employer_matches"]=len(review)
+                metrics["review"]=sorted(review.values(),key=lambda x:-x["fit_score"])
+                total=data.get("totalCount",data.get("total"))
+                if not postings or (isinstance(total,int) and page*len(postings)>=total):
+                    completed=True
+                    break
+                if page==4:
+                    metrics["truncated_queries"].append(q)
+                # Search API page size varies. Use the actual API response to decide
+                # exhaustion, not a guessed page length.
+            except (requests.RequestException,ValueError,TypeError,KeyError,OverflowError) as exc:
+                errors.append(f"{q}: {str(exc)[:180]}")
+                break
+        if completed:
+            metrics["queries_completed"]+=1
+        if errors:
+            # Stop the provider after an access/rate/schema failure; preserve earlier results.
+            break
+    if errors or metrics["truncated_queries"]:
+        metrics["status"]="partial" if metrics["pages_fetched"] else "failed"
+        metrics["error"]="; ".join(errors)[:300] if errors else "Page budget reached; discovery is not exhaustive."
+    return []
+
+def scan_ku(session,s,metrics):
+    response=session.get(s["public_base"],timeout=(10,25))
+    response.raise_for_status()
+    soup=BeautifulSoup(response.text,"html.parser")
+    table=next((t for t in soup.find_all("table") if "Posting Title" in t.get_text(" ",strip=True) and "Review Begins" in t.get_text(" ",strip=True)),None)
+    if not table:
+        raise ValueError("KU staff list unavailable")
+    entries={}
+    for row in table.select("tr"):
+        a=row.select_one('a[href*="/jobs/staff/"]')
+        if a:
+            url=urljoin(s["public_base"],a["href"])
+            if urlsplit(url).hostname=="employment.ku.edu" and re.search(r"/\d+br/?$",url,re.I):
+                entries[url]=a.get_text(" ",strip=True)
+    metrics.update(unique_postings=len(entries),title_matches=0,descriptions_checked=0,refusals=0,review=[])
+    found=[]
+    for url,title in entries.items():
+        if not relevant_title(title):
+            continue
+        metrics["title_matches"]+=1
+        try:
+            detail=session.get(url,timeout=(8,20))
+            if detail.status_code in (404,410):
+                continue
+            detail.raise_for_status()
+            page=BeautifulSoup(detail.text,"html.parser")
+            desc=(page.find("main") or page).get_text(" ",strip=True)
+            metrics["descriptions_checked"]+=1
+            if NO_SPONSOR.search(desc) or CLOSED.search(desc):
+                metrics["refusals"]+=1
+                continue
+            apply=next((a for a in page.find_all("a",href=True) if re.fullmatch(r"Apply to (?:this )?Job",a.get_text(" ",strip=True),re.I) and urlsplit(a["href"]).hostname=="sjobs.brassring.com"),None)
+            if not apply:
+                continue
+            row=job_record(s,title,desc,url,"Kansas")
+            if row:
+                row["policy_note"]="KU policy requires a specialized bachelor's degree as the position minimum. Verify eligibility where equivalent experience is accepted."
+                row["sponsorship_status"]="Unconfirmed — KU staff policy; verify degree requirement"
+                found.append(row)
+        except (requests.RequestException,ValueError) as exc:
+            metrics["status"]="partial"
+            metrics["error"]=str(exc)[:200]
+            metrics["review"].append({"title":title,"employer":s["name"],"url":url,"source":"KU staff directory","review_reason":"Official detail unavailable"})
+    return found
+
+def scan_csu_directory(session,s,metrics):
+    response=session.get(s["public_base"],timeout=(10,30))
+    response.raise_for_status()
+    soup=BeautifulSoup(response.text,"html.parser")
+    if "Current opportunities" not in soup.get_text(" ",strip=True) and "Search results" not in soup.get_text(" ",strip=True):
+        raise ValueError("CSU job directory unavailable")
+    entries={}
+    for a in soup.select('a[href*="/job/"]'):
+        title=a.get_text(" ",strip=True)
+        url=urljoin(response.url,a["href"])
+        m=re.search(r"/job/(\d+)/",urlsplit(url).path)
+        if m and title and urlsplit(url).hostname==urlsplit(s["public_base"]).hostname:
+            entries[m[1]]=(title,url,a.find_parent("tr"))
+    metrics.update(unique_postings=len(entries),title_matches=0,descriptions_checked=0,refusals=0,review=[])
+    today=datetime.now(ZoneInfo("America/Los_Angeles")).date()
+    for title,url,row in entries.values():
+        if not relevant_title(title):
+            continue
+        metrics["title_matches"]+=1
+        cols=row.find_all("td") if row else []
+        campus=cols[1].get_text(" ",strip=True) if len(cols)>1 else "See posting"
+        closing=cols[2].get_text(" ",strip=True) if len(cols)>2 else ""
+        for fmt in ("%b %d, %Y","%B %d, %Y"):
+            try:
+                if datetime.strptime(closing,fmt).date()<today:
+                    closing="expired"
+                break
+            except ValueError:
+                pass
+        if closing=="expired":
+            continue
+        reason="CSU directory listing — confirm campus policy and apply status"
+        try:
+            detail=session.get(url,timeout=(5,15))
+            if detail.status_code in (404,410):
+                continue
+            detail.raise_for_status()
+            desc=BeautifulSoup(detail.text,"html.parser").get_text(" ",strip=True)
+            metrics["descriptions_checked"]+=1
+            if NO_SPONSOR.search(desc) or CLOSED.search(desc):
+                metrics["refusals"]+=1
+                continue
+        except (requests.RequestException,ValueError) as exc:
+            reason="Official detail unavailable — check application status and sponsorship"
+            metrics["status"]="partial"
+            metrics["error"]=str(exc)[:200]
+        metrics["review"].append({"title":title,"employer":"CSU · "+campus,"url":url,"source":"CSU systemwide directory","review_reason":reason,"date_label":"Listed closing date: "+closing if closing else ""})
+    # The PageUp directory uses a More Jobs interface. Report first-page coverage
+    # rather than silently pretending to have collected the entire system.
+    if re.search(r"More Jobs\s+\d+",soup.get_text(" ",strip=True),re.I):
+        metrics["status"]="partial"
+        metrics["error"]=metrics.get("error","System directory first page only; more results available")
+    if not entries:
+        raise ValueError("CSU directory did not expose identifiable postings")
+    return []
+
 def scan(session,s,metrics):
     kind=s.get("kind","workday")
+    if kind in {"yubhub","himalayas"}:
+        return scan_bulk_index(session,s,metrics)
+    if kind=="csu_directory":
+        return scan_csu_directory(session,s,metrics)
+    if kind=="ku":
+        return scan_ku(session,s,metrics)
     if kind=="greenhouse":
         return scan_greenhouse(session,s)
     if kind=="penn_medicine":
@@ -372,6 +663,7 @@ def main():
         for rows, report in pool.map(collect_source, (s for s in sources if s.get("kind") != "watch")):
             jobs.extend(rows)
             coverage.append(report)
+    jobs=list({normalized_url(j["url"]):j for j in jobs}.values())
     jobs.sort(key=lambda j:(-j["fit_score"],j["employer"],j["title"]))
     result={"checked_at":now(),"sources":coverage,"jobs":jobs}
     (output/"jobs.json").write_text(json.dumps(result,ensure_ascii=False,indent=2),encoding="utf-8")

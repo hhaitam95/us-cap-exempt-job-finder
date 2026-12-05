@@ -12,6 +12,7 @@ on:
       - .github/workflows/discover-jobs.yml
 permissions:
   contents: read
+  actions: read
 concurrency:
   group: vacancy-discovery
   cancel-in-progress: false
@@ -26,6 +27,14 @@ jobs:
           python-version: '3.12'
       - run: pip install -r requirements.txt
       - run: python -m unittest discover -s tests -v
+      - name: Load latest historical discovery candidates (optional)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          id=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=employer-discovery&per_page=100" --jq '[.artifacts[] | select(.expired == false and .workflow_run.head_branch == "main")] | sort_by(.created_at) | last | .workflow_run.id // empty') || id=""
+          if test -n "$id"; then
+            gh run download "$id" --name employer-discovery --dir historical-context || echo "Historical snapshot unavailable; continue with institution hints"
+          fi
       - run: python collect_jobs.py
       - uses: actions/upload-artifact@v4
         with:

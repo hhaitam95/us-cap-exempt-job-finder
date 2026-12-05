@@ -1,6 +1,6 @@
 "use strict";
 const el = id => document.getElementById(id);
-let employers = [], jobs = [], page = 0, loaded = false, aggregateMode = false;
+let employers = [], jobs = [], reviewJobs = [], page = 0, loaded = false, aggregateMode = false;
 const pageSize = 25;
 const number = v => typeof v === "number" ? v.toLocaleString("en-US") : "—";
 const date = v => v ? String(v).slice(0,10) : "—";
@@ -41,6 +41,18 @@ for(const id of ["search","state"]) el(id).addEventListener("input",()=>{page=0;
 el("prev").addEventListener("click",()=>{page--;renderEmployers();});
 el("next").addEventListener("click",()=>{page++;renderEmployers();});
 el("jobSearch").addEventListener("input",renderJobs);
+function reviewKey(raw) {
+ try { const u=new URL(raw); if(u.hostname.endsWith(".myworkdayjobs.com") && u.pathname.includes("/job/")) return u.hostname+"/"+u.pathname.split("/").pop();for(const k of [...u.searchParams.keys()])if(k.startsWith("utm_")||["source","gh_src","lever-source"].includes(k))u.searchParams.delete(k);u.hash="";return u.href; }catch{return raw;}
+}
+function renderReview() {
+ const q=el("reviewSearch").value.trim().toLowerCase(), list=el("reviewLinks");
+ list.replaceChildren();
+ const filtered=reviewJobs.filter(j=>[j.title,j.employer,j.location,j.source,...(j.skills||[])].join(" ").toLowerCase().includes(q));
+ for(const j of filtered){const item=document.createElement("li");item.className="list-group-item px-0";link(item,j.url,j.title+" · "+j.employer); if(j.alternate_url){item.append(" · ");link(item,j.alternate_url,"Alternate listing");}const detail=document.createElement("div");detail.className="small text-secondary";detail.textContent=[j.source||"Employer directory",j.location,j.date_label,j.salary,j.review_reason||"Availability and sponsorship unverified",(j.skills||[]).join(", ")].filter(Boolean).join(" · ");item.append(detail);if(j.policy_url)link(item,j.policy_url,"Employer policy");list.append(item);}
+ el("reviewCount").textContent=filtered.length+(q?" / "+reviewJobs.length:"");
+}
+el("reviewSearch").addEventListener("input",renderReview);
+
 async function load() {
  try {
   const res=await fetch("data/dashboard.json",{cache:"no-cache"});if(!res.ok) throw Error("HTTP "+res.status);
@@ -57,13 +69,11 @@ async function load() {
    summary.hidden = false;
    summary.textContent = "U-M Careers: " + michigan.unique_postings + " postings found, " + michigan.descriptions_checked + " matching titles checked, " + (michigan.matches ?? "unknown") + " leads.";
   }
-  const review = coverage.flatMap(source => source.review || []);
-  for (const job of review) {
-   const item = document.createElement("li");
-   link(item, job.url, job.title + " · " + job.employer);
-   el("reviewLinks").append(item);
-  }
-  el("reviewLeads").hidden = !review.length;
+  const checked=new Set(jobs.map(j=>reviewKey(j.url)));
+  const unique=new Map();
+  for(const j of coverage.flatMap(source=>source.review||[])){const key=reviewKey(j.url);if(!checked.has(key)&&!unique.has(key))unique.set(key,j);}
+  reviewJobs=[...unique.values()].sort((a,b)=>(b.fit_score||0)-(a.fit_score||0));
+  el("reviewLeads").hidden=!reviewJobs.length;renderReview();
   showFailedBoards(coverage, d.watchlist || []);
   el("jobsEmpty").hidden=d.jobs_connected && jobs.length>0;
   if(d.jobs_connected && !jobs.length) el("jobsEmpty").textContent=ok?"No matching leads in the successfully scanned sources.":"Vacancy collection failed for every source; no conclusions can be drawn.";
